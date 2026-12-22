@@ -1,0 +1,72 @@
+# Local infrastructure. Start it with scripts/dev-up.sh.
+# Passwords here are fake and for local use only. Ports are open to this machine only.
+# Image versions must equal platform/test-support/src/main/resources/test-images.properties (a test checks it).
+# Memory limits follow the server budget in docs/design.md section 15.2.
+name: flash-sale
+
+services:
+  redis:
+    image: redis:7.4.12-alpine
+    # noeviction: when memory is full, an error is better than silently losing a stock key.
+    command: >
+      redis-server
+      --appendonly yes --appendfsync everysec
+      --maxmemory 256mb --maxmemory-policy noeviction
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: ["redis-data:/data"]
+    mem_limit: 320m
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  postgres:
+    image: postgres:17.12-alpine
+    command: postgres -c shared_buffers=192MB -c max_connections=120
+    environment:
+      POSTGRES_DB: flashsale
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: local-postgres
+      ORDERS_DB_PASSWORD: local-orders
+      PAYMENT_DB_PASSWORD: local-payment
+      SALE_CONTROL_DB_PASSWORD: local-sale-control
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Runs only when the data volume is empty. After changing it, run dev-down.sh and dev-up.sh.
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    mem_limit: 768m
+    healthcheck:
+      # Over TCP on purpose: during the init scripts Postgres only listens on a socket, so it is not ready yet.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "flashsale"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redpanda:
+    image: redpandadata/redpanda:v26.3.2
+    command:
+      - redpanda
+      - start
+      - --smp=1
+      - --memory=1G
+      - --reserve-memory=0M
+      - --overprovisioned
+      - --node-id=0
+      # Kafka clients are told where to connect: "redpanda:9092" inside Docker, "localhost:19092" outside.
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+    ports: ["127.0.0.1:19092:19092"]
+    volumes: ["redpanda-data:/var/lib/redpanda/data"]
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -qE 'Healthy:.+true'"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  redis-data:
+  postgres-data:
+  redpanda-data:
