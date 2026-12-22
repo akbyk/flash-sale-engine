@@ -13,7 +13,7 @@ Guidance for Claude Code (and any human contributor) working in this repository.
 - The full design is in **`docs/design.md`**. Decisions and their reasons are in **`docs/adr/`**. Read the relevant sections before changing anything in that area.
 
 **Current phase:** Phase 0 (Foundations). *Update this line when a phase is completed.*
-**Next PR:** P0-6 (see `docs/design.md` §17).
+**Next PR:** P0-6b, the ArchUnit rules of P0-6 (see `docs/design.md` §17).
 
 ---
 
@@ -130,7 +130,9 @@ Prerequisites: JDK 25 and Docker running. Nothing else needs installing.
 ./scripts/dev-down.sh          # stop and remove volumes
 
 # Run one service against local infrastructure
-./mvnw -pl services/inventory spring-boot:run -Dspring-boot.run.profiles=local
+# (spring-boot:run does not work here: alone it cannot find the platform modules, with -am it also tries to run the parent)
+./mvnw -pl services/inventory -am package -DskipTests
+java -jar services/inventory/target/inventory-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
 
 # Load test (from outside the server, never on the VM itself)
 k6 run load-tests/k6/spike.js -e BASE_URL=http://localhost:8080

@@ -4,7 +4,7 @@
 
 Spring Boot microservices for a flash sale: thousands of buyers compete for a few hundred items in the same second, and the design goal is to sell each item exactly once and never oversell.
 
-> **Status: Phase 0 (foundations).** The build and module layout exist. There is no runnable service yet.
+> **Status: Phase 0 (foundations).** All eight services start and report their health, but they have no features yet.
 
 ## How it will work
 
@@ -29,6 +29,14 @@ To run Redis, PostgreSQL and Redpanda locally (in Git Bash on Windows):
 ```bash
 ./scripts/dev-up.sh       # start and wait until ready
 ./scripts/dev-down.sh     # stop and delete the local data
+```
+
+To start one service (JDK 25 must be the `java` on your path):
+
+```bash
+./mvnw -pl services/inventory -am package -DskipTests
+java -jar services/inventory/target/inventory-0.1.0-SNAPSHOT.jar
+curl localhost:8082/actuator/health/readiness
 ```
 
 ## Repository layout

@@ -1,0 +1,9 @@
+spring:
+  application:
+    name: sale-control
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: 8086
