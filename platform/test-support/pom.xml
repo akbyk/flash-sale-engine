@@ -33,6 +33,11 @@
             <groupId>org.testcontainers</groupId>
             <artifactId>testcontainers-redpanda</artifactId>
         </dependency>
+        <!-- Core library only. Its JUnit add-on targets JUnit 5, and plain test methods are enough. -->
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.springframework.boot</groupId>

@@ -1322,12 +1322,15 @@ Repeated with `@RepeatedTest(20)` in a nightly job to catch rare interleavings.
 
 ### 14.4 Architecture rules (ArchUnit)
 
+The rules live in `platform/test-support` (`ArchitectureRules`), and every service runs them in its unit tests. The `sandbox` rule arrives with that code in P3-6, and the event class rule with the first events in P2-1.
+
 - `..domain..` depends on nothing in `org.springframework..`, `..infrastructure..` or `..api..`.
 - `..api..` (controllers) does not depend on `..infrastructure..` directly; it goes through `..application..`.
 - No class uses field injection (`@Autowired` on fields).
 - Only `..infrastructure.redis..` classes use `RedisTemplate`/Lettuce; only `..infrastructure.persistence..` uses `JdbcClient`.
 - Only `io.github.akbyk.flashsale.salecontrol.naive..` touches the `sandbox` schema, and nothing outside sale-control depends on it.
 - Event classes live only in `platform/events`.
+- No service uses classes of another service.
 
 ### 14.5 Load tests (k6)
 
