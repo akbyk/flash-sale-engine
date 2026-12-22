@@ -1,5 +1,7 @@
 # Flash Sale Engine
 
+[![CI](https://github.com/akbyk/flash-sale-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/akbyk/flash-sale-engine/actions/workflows/ci.yml)
+
 Spring Boot microservices for a flash sale: thousands of buyers compete for a few hundred items in the same second, and the design goal is to sell each item exactly once and never oversell.
 
 > **Status: Phase 0 (foundations).** The build and module layout exist. There is no runnable service yet.
