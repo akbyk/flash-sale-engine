@@ -13,7 +13,7 @@ Spring Boot microservices for a flash sale: thousands of buyers compete for a fe
 
 ## Build
 
-You need JDK 25 and Docker. The Maven Wrapper downloads Maven. Docker is not used until the first integration tests arrive.
+You need JDK 25 and Docker. The Maven Wrapper downloads Maven. Docker must be running, because integration tests start real containers.
 
 ```bash
 ./mvnw -B verify          # build, test, check formatting
@@ -22,12 +22,21 @@ You need JDK 25 and Docker. The Maven Wrapper downloads Maven. Docker is not use
 
 On Windows PowerShell, use `.\mvnw.cmd -B verify`.
 
+To run Redis, PostgreSQL and Redpanda locally (in Git Bash on Windows):
+
+```bash
+./scripts/dev-up.sh       # start and wait until ready
+./scripts/dev-down.sh     # stop and delete the local data
+```
+
 ## Repository layout
 
 | Path | Content |
 |---|---|
 | `platform/` | Shared libraries without business logic |
 | `services/` | The eight services |
+| `deploy/` | Local infrastructure (Docker Compose) |
+| `scripts/` | Start and stop the local infrastructure |
 | `docs/` | Design document and decision records |
 
 ## Documentation
