@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-22
+Superseded by [ADR-014](0014-single-active-outbox-relay-and-state-messages.md) (accepted 2026-12-22)
 
 ## Context
 

@@ -13,7 +13,7 @@ Guidance for Claude Code (and any human contributor) working in this repository.
 - The full design is in **`docs/design.md`**. Decisions and their reasons are in **`docs/adr/`**. Read the relevant sections before changing anything in that area.
 
 **Current phase:** Phase 0 (Foundations). *Update this line when a phase is completed.*
-**Next PR:** docs PR correcting the known problems in `docs/design.md`, then P0-2 (see `docs/design.md` §17).
+**Next PR:** P0-2 (see `docs/design.md` §17).
 
 ---
 
@@ -153,7 +153,7 @@ Default local ports: gateway 8080, waiting-room 8081, inventory 8082, orders 808
 - Java 25 features are welcome when they make code clearer: records, sealed interfaces for results and errors, pattern matching for `switch`, text blocks for SQL. Do not use preview features.
 - **Constructor injection only.** No `@Autowired` on fields. Single-constructor classes need no annotation.
 - **Immutability by default.** Records for DTOs, events, config and value objects. No setters on domain objects; state changes go through methods that check the transition.
-- **No `null` in public APIs.** Return `Optional` for "maybe not found"; use sealed result types for outcomes with several branches (e.g. `ReservationResult` = `Held | SoldOut | AlreadyReserved | NotAdmitted`).
+- **No `null` in public APIs.** Return `Optional` for "maybe not found"; use sealed result types for outcomes with several branches (e.g. `ReservationResult` = `Held | AllUnitsHeld | SoldOut | AlreadyReserved | NotAdmitted`).
 - **Time:** inject `java.time.Clock`; never call `Instant.now()` or `System.currentTimeMillis()` directly in business code. Store and transmit UTC.
 - **Ids:** UUIDv7 generated in Java via one `IdGenerator` in `platform/web`.
 - **Money:** `long` minor units + currency code. Never `double` or `float`.
@@ -217,7 +217,7 @@ A service reads and writes **only its own** Postgres schema and Redis keys (`doc
 ### 5.9 Concurrency rules
 
 - Virtual threads are on everywhere. Put a semaphore bulkhead in front of every pooled resource (database, PSP, other services) sized just above the pool, and fail fast with `503` + `Retry-After` when full.
-- No mutable state in singletons. No JVM locks in request paths. Leader election only through the Redis lease pattern in `docs/design.md` §6.2.
+- No mutable state in singletons. No JVM locks in request paths. Leader election only through the Redis lease pattern in `docs/design.md` §6.2, or, for the outbox relay, a PostgreSQL advisory lock (ADR-014).
 - Any check-then-act on shared state must be **one atomic step**: a Lua script, a conditional `UPDATE … WHERE`, or a unique constraint. Never read, decide in Java, then write.
 - Every state transition is a conditional update on the expected current state.
 
@@ -294,7 +294,7 @@ A PR is ready to merge when **all** of these are true:
 
 - **I1** Confirmed + pending orders ≤ total stock, per sale.
 - **I2** At most one active hold and one active order per buyer per sale.
-- **I3** Redis stock + active holds + committed = total, up to bounded drift that the Postgres backstop makes harmless.
+- **I3** Redis stock + active holds + committed = total + drift, where drift is normally 0 and the Postgres backstop makes it harmless.
 - **I4** Every event changes state at most once.
 - **I5** Every hold ends committed or released.
 

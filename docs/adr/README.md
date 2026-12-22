@@ -10,7 +10,7 @@ To add one, copy [the template](0000-template.md) and use the next number. The d
 | [002](0002-java-25-spring-boot-4-2-spring-mvc-on-virtual-threads.md) | Java 25, Spring Boot 4.2, Spring MVC on virtual threads | Accepted |
 | [003](0003-redis-lua-as-the-stock-gate-postgres-as-the-backstop.md) | Redis Lua as the stock gate, Postgres as the backstop | Accepted |
 | [004](0004-explicit-expiry-index-and-sweeper-instead-of-redis-key-expiry.md) | Explicit expiry index and sweeper instead of Redis key expiry | Accepted |
-| [005](0005-transactional-outbox-with-a-polling-relay.md) | Transactional outbox with a polling relay | Accepted |
+| [005](0005-transactional-outbox-with-a-polling-relay.md) | Transactional outbox with a polling relay | Superseded by 014 |
 | [006](0006-redpanda-instead-of-apache-kafka.md) | Redpanda instead of Apache Kafka | Accepted |
 | [007](0007-choreographed-saga.md) | Choreographed saga | Accepted |
 | [008](0008-server-sent-events-for-live-updates.md) | Server-Sent Events for live updates | Accepted |
@@ -19,3 +19,5 @@ To add one, copy [the template](0000-template.md) and use the next number. The d
 | [011](0011-the-unprotected-demo-is-a-separate-sandbox-not-a-flag-on-the-real-path.md) | The unprotected demo is a separate sandbox, not a flag on the real path | Accepted |
 | [012](0012-maven-over-gradle.md) | Maven over Gradle | Accepted |
 | [013](0013-spring-data-jdbc-and-jdbcclient-no-jpa.md) | Spring Data JDBC and `JdbcClient`, no JPA | Accepted |
+| [014](0014-single-active-outbox-relay-and-state-messages.md) | Single active outbox relay, and state messages where there is no database | Accepted |
+| [015](0015-sold-out-is-final-only-when-every-unit-is-committed.md) | Sold out is final only when every unit is committed | Accepted |
