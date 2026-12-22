@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- Brings the Spring Boot BOM (library versions) and plugin management. -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.1</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>io.github.akbyk.flashsale</groupId>
+    <artifactId>flash-sale-engine</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>Flash Sale Engine</name>
+    <description>Flash sale microservices that never oversell</description>
+    <url>https://github.com/akbyk/flash-sale-engine</url>
+
+    <modules>
+        <module>platform/web</module>
+        <module>platform/security</module>
+        <module>platform/events</module>
+        <module>platform/outbox</module>
+        <module>platform/test-support</module>
+        <module>services/gateway</module>
+        <module>services/waiting-room</module>
+        <module>services/inventory</module>
+        <module>services/orders</module>
+        <module>services/payment</module>
+        <module>services/fake-psp</module>
+        <module>services/sale-control</module>
+        <module>services/load-simulator</module>
+    </modules>
+
+    <properties>
+        <!-- The Boot parent turns this into the compiler's release flag. -->
+        <java.version>25</java.version>
+        <!-- Release train built on Spring Boot 4.2.x. Upgrade the two together. -->
+        <spring-cloud.version>2026.0.1</spring-cloud.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <!-- Our own shared libraries, so services can use them without a version. -->
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>platform-web</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>platform-security</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>platform-events</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>platform-outbox</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>platform-test-support</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <plugins>
+            <!-- The Boot parent configures Failsafe but does not activate it.
+                 Without this entry, *IT tests would silently never run. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>
