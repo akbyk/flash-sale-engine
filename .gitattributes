@@ -1,10 +1,6 @@
-# Text files are stored with LF in git, whatever the contributor's OS.
-* text=auto
-
-# These run on Linux (CI, containers, Redis), so they must keep LF on Windows too.
-mvnw        text eol=lf
-*.sh        text eol=lf
-*.lua       text eol=lf
+# LF everywhere, also on Windows. Shell and Lua scripts run on Linux and break with
+# CRLF, and Spotless reads this file to decide which line endings Java files need.
+* text=auto eol=lf
 
 # Windows batch files need CRLF.
 *.cmd       text eol=crlf
