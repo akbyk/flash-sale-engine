@@ -1315,8 +1315,8 @@ Repeated with `@RepeatedTest(20)` in a nightly job to catch rare interleavings.
 
 ### 14.3 Testcontainers setup
 
-- A shared `platform/test-support` module with `@TestConfiguration` classes exposing `RedisContainer`, `PostgreSQLContainer` and `RedpandaContainer` beans annotated `@ServiceConnection`, so Spring Boot wires connection details automatically.
-- Containers are reused within a test JVM (singleton pattern), and each test cleans its own keys and rows, so the suite stays fast.
+- A shared `platform/test-support` module with `@TestConfiguration` classes exposing Redis (a `GenericContainer`), `PostgreSQLContainer` and `RedpandaContainer` beans annotated `@ServiceConnection`, so Spring Boot wires connection details automatically. A test imports only the ones it needs.
+- Containers are reused within a test JVM (singleton pattern). They ignore `stop()`, because Spring Boot would otherwise stop them when the first test context closes; Testcontainers removes them when the JVM ends. Also, each test cleans its own keys and rows, so the suite stays fast.
 - Images are pinned to the same versions as production (Redis 7.x, PostgreSQL 17.x, a pinned Redpanda tag) in one place: `platform/test-support/src/main/resources/test-images.properties`.
 - Local development can use Spring Boot's Testcontainers dev-time support (`TestApplication` main classes) or `deploy/docker-compose.yml`.
 
