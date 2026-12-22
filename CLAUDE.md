@@ -13,7 +13,7 @@ Guidance for Claude Code (and any human contributor) working in this repository.
 - The full design is in **`docs/design.md`**. Decisions and their reasons are in **`docs/adr/`**. Read the relevant sections before changing anything in that area.
 
 **Current phase:** Phase 0 (Foundations). *Update this line when a phase is completed.*
-**Next PR:** P0-1 (see `docs/design.md` §17).
+**Next PR:** docs PR correcting the known problems in `docs/design.md`, then P0-2 (see `docs/design.md` §17).
 
 ---
 
@@ -33,7 +33,7 @@ Guidance for Claude Code (and any human contributor) working in this repository.
 | Live updates | Server-Sent Events |
 | UI | Thymeleaf + HTMX (+ SSE extension), one small chart library |
 | Observability | Micrometer, OpenTelemetry, Prometheus, Tempo, Grafana |
-| Tests | JUnit 5, AssertJ, Testcontainers, ArchUnit, Awaitility, k6 |
+| Tests | JUnit 6, AssertJ, Testcontainers, ArchUnit, Awaitility, k6 |
 | Delivery | Docker (multi-arch, arm64 required), GitHub Actions, GHCR, Helm, k3s, Terraform (OCI) |
 
 Versions of libraries come from the Spring Boot and Spring Cloud BOMs in the parent POM. Do not hardcode a version that a BOM already manages. Versions not managed by a BOM live in the parent POM `<properties>` and nowhere else.

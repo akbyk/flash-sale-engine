@@ -1,0 +1,27 @@
+# Build output
+target/
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+
+# Secrets and local settings
+.env
+.env.*
+.claude/settings.local.json
+
+# Terraform state can contain secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db

@@ -68,7 +68,7 @@ It is a portfolio project. Every part exists to be *demonstrated* and *explained
 ### 2.2 Non-goals
 
 - **Real payments, real user accounts, real shipping.** Payment is a fake provider that fails on purpose. Buyers are anonymous.
-- **High availability.** One VM, one node. We design so the move to several nodes is clear (§15.7), but we do not run it.
+- **High availability.** One VM, one node. We design so the move to several nodes is clear (§15.8), but we do not run it.
 - **Multi-region, multi-tenant, multi-currency.** One region, one shop, one currency (TRY).
 - **Carts with many products.** A sale offers one product; a buyer reserves one unit.
 - **A polished storefront.** The UI is simple (HTML + HTMX). The backend is the product.
@@ -113,7 +113,7 @@ The numbers below are **targets for the Oracle Always Free deployment**. Phase 6
 | N9 | **Resource budget** | Whole stack fits in **2 OCPUs and 12 GB RAM** with at least **3 GB** memory headroom (§15.2). |
 | N10 | **Cost** | **0 TL / month**. |
 | N11 | **Operability** | Every service exposes health, metrics and traces; every alert-worthy event has a metric. |
-| N12 | **Maintainability** | `./mvnw verify` passes from a clean clone with only Docker installed; CI runs on every pull request. |
+| N12 | **Maintainability** | `./mvnw verify` passes from a clean clone with only JDK 25 and Docker installed; CI runs on every pull request. |
 
 ### 3.3 Invariants
 
@@ -246,7 +246,7 @@ flowchart TB
 | Rate limiting | Bucket4j with Redis-backed buckets | Shared limits across gateway replicas. |
 | Resilience | Resilience4j | Timeouts, retries, circuit breakers and bulkheads around the fake PSP and Redis. |
 | Observability | Micrometer, OpenTelemetry, Prometheus, Tempo, Grafana | Industry standard; metrics also feed the dashboard. |
-| Tests | JUnit 5, AssertJ, Testcontainers, ArchUnit, Awaitility, k6 | Real Redis, Postgres and Redpanda in tests; architecture rules enforced. |
+| Tests | JUnit 6, AssertJ, Testcontainers, ArchUnit, Awaitility, k6 | Real Redis, Postgres and Redpanda in tests; architecture rules enforced. |
 | Delivery | Docker (multi-arch, arm64), GitHub Actions, GHCR, Helm, k3s, Terraform | Free, standard and fits one ARM VM. |
 
 ---
@@ -1235,7 +1235,7 @@ All custom metrics start with `flashsale_` and carry `sale_id` only where the nu
 
 | Level | Tools | What | Where it runs |
 |---|---|---|---|
-| Unit | JUnit 5, AssertJ, Mockito (sparingly) | Domain logic: token signing, state transitions, admission math, error mapping | Every build, milliseconds |
+| Unit | JUnit 6, AssertJ, Mockito (sparingly) | Domain logic: token signing, state transitions, admission math, error mapping | Every build, milliseconds |
 | Lua scripts | Testcontainers Redis, JUnit | Every branch of every script, called directly with `EVALSHA` | Every build |
 | Slice | `@WebMvcTest`, `@JdbcTest`/`@DataJdbcTest` | Controllers (validation, problem details), repositories (SQL) | Every build |
 | Integration | `@SpringBootTest` + Testcontainers (Redis, PostgreSQL, Redpanda) with `@ServiceConnection` | Whole service with real infrastructure | Every build (`verify`) |
