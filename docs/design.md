@@ -490,8 +490,16 @@ All errors use `application/problem+json`:
 }
 ```
 
+`traceId` is the trace id once tracing exists (P4-2). Until then it is the request id without dashes, which has the same 32-character format. The request id travels in `X-Request-Id`; only UUIDs are accepted, anything else is replaced.
+
+General errors come from `platform/web`. Business codes are defined by the service that owns them.
+
 | Code | HTTP | Meaning |
 |---|---|---|
+| `MALFORMED_REQUEST` | 400 | The request cannot be read: broken JSON, missing header, wrong type. |
+| `VALIDATION_FAILED` | 422 | The request was read, but a field has an invalid value. `errors` lists the fields. |
+| `INTERNAL_ERROR` | 500 | Unexpected failure. The cause is only in the logs. |
+| `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNSUPPORTED_MEDIA_TYPE`, … | 4xx, 5xx | Any other HTTP error uses the name of its status. |
 | `SALE_NOT_FOUND` | 404 | Unknown sale. |
 | `SALE_NOT_LIVE` | 409 | Sale not started yet or already ended. |
 | `ALL_UNITS_HELD` | 409 | No unit is free right now, but one may come back. `Retry-After` header set. |
