@@ -12,8 +12,8 @@ Guidance for Claude Code (and any human contributor) working in this repository.
 - Every part must be **demoable** (one public URL, one button) and **explainable** (Alaz must be able to defend every line in an interview).
 - The full design is in **`docs/design.md`**. Decisions and their reasons are in **`docs/adr/`**. Read the relevant sections before changing anything in that area.
 
-**Current phase:** Phase 0 (Foundations). *Update this line when a phase is completed.*
-**Next PR:** P0-6b, the ArchUnit rules of P0-6 (see `docs/design.md` §17).
+**Current phase:** Phase 1 (The core sale path). *Update this line when a phase is completed.*
+**Next PR:** P1-1 (see `docs/design.md` §17).
 
 ---
 
@@ -103,7 +103,7 @@ io.github.akbyk.flashsale.inventory
 
 Lua scripts: `src/main/resources/lua/<name>.lua`. Flyway migrations: `src/main/resources/db/migration/V<n>__<description>.sql`.
 
-ArchUnit enforces: `domain` depends on nothing Spring or infrastructure; `api` goes through `application`; only `infrastructure.redis` touches Redis; only `infrastructure.persistence` touches SQL; only `salecontrol.naive` touches the `sandbox` schema.
+ArchUnit enforces: `domain` depends on nothing Spring or infrastructure; `api` goes through `application`; only `infrastructure.redis` touches Redis; only `infrastructure.persistence` touches SQL; no service uses another service's classes; only `salecontrol.naive` touches the `sandbox` schema (from P3-6). The rules are in `platform/test-support`, and every service runs them through `ServiceArchitectureTest`.
 
 ---
 

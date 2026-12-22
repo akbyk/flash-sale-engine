@@ -4,7 +4,7 @@
 
 Spring Boot microservices for a flash sale: thousands of buyers compete for a few hundred items in the same second, and the design goal is to sell each item exactly once and never oversell.
 
-> **Status: Phase 0 (foundations).** All eight services start and report their health, but they have no features yet.
+> **Status: Phase 0 (foundations) is done.** All eight services start and report their health, but they have no features yet.
 
 ## How it will work
 
