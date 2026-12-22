@@ -16,7 +16,8 @@ Spring Boot microservices for a flash sale: thousands of buyers compete for a fe
 You need JDK 25 and Docker. The Maven Wrapper downloads Maven. Docker is not used until the first integration tests arrive.
 
 ```bash
-./mvnw -B verify
+./mvnw -B verify          # build, test, check formatting
+./mvnw spotless:apply     # fix formatting
 ```
 
 On Windows PowerShell, use `.\mvnw.cmd -B verify`.

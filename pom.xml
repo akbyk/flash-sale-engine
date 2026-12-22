@@ -42,6 +42,11 @@
         <java.version>25</java.version>
         <!-- Release train built on Spring Boot 4.2.x. Upgrade the two together. -->
         <spring-cloud.version>2026.0.1</spring-cloud.version>
+
+        <!-- Not managed by any BOM. -->
+        <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
+        <palantir-java-format.version>2.103.0</palantir-java-format.version>
+        <spotless-maven-plugin.version>3.12.0</spotless-maven-plugin.version>
     </properties>
 
     <dependencyManagement>
@@ -90,6 +95,85 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-failsafe-plugin</artifactId>
+            </plugin>
+
+            <!-- Stops the build early when the setup or the dependencies are wrong. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>enforce-build-rules</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireJavaVersion>
+                                    <version>[25,26)</version>
+                                    <message>This project builds with JDK 25. Check JAVA_HOME.</message>
+                                </requireJavaVersion>
+                                <!-- Two libraries asking for different versions of a third must be
+                                     resolved on purpose, not by whichever Maven finds first. -->
+                                <dependencyConvergence/>
+                                <banDuplicatePomDependencyVersions/>
+                                <!-- Our own modules are snapshots and are built together, so they are allowed. -->
+                                <requireReleaseDeps>
+                                    <message>Third-party snapshots can change under us. Use a release.</message>
+                                    <failWhenParentIsSnapshot>false</failWhenParentIsSnapshot>
+                                    <excludes>
+                                        <exclude>io.github.akbyk.flashsale:*</exclude>
+                                    </excludes>
+                                </requireReleaseDeps>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Checks formatting in verify. Fix with: ./mvnw spotless:apply -->
+            <plugin>
+                <groupId>com.diffplug.spotless</groupId>
+                <artifactId>spotless-maven-plugin</artifactId>
+                <version>${spotless-maven-plugin.version}</version>
+                <configuration>
+                    <java>
+                        <palantirJavaFormat>
+                            <version>${palantir-java-format.version}</version>
+                        </palantirJavaFormat>
+                        <removeUnusedImports/>
+                    </java>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- One coverage report per module for unit and integration tests together,
+                 in target/site/jacoco. It reports only; there is no minimum. -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco-maven-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>
