@@ -1,0 +1,9 @@
+spring:
+  application:
+    name: fake-psp
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: 8085

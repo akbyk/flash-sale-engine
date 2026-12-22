@@ -1,0 +1,9 @@
+spring:
+  application:
+    name: payment
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: 8084

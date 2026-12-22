@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -37,7 +38,10 @@ class SharedContainersIT {
     }
 
     private static ConfigurableApplicationContext start() {
-        return new SpringApplicationBuilder(TestApplication.class).run();
+        // No web server: this test does not need one, and it would take port 8080.
+        return new SpringApplicationBuilder(TestApplication.class)
+                .web(WebApplicationType.NONE)
+                .run();
     }
 
     private static Map<String, String> containerIds(ConfigurableApplicationContext context) {
