@@ -1431,7 +1431,7 @@ State is kept **outside git** (local file backed up by hand, or an OCI Object St
 
 | Workflow | Trigger | Steps |
 |---|---|---|
-| `ci.yml` | Pull request, push to `main` | Temurin 25, Maven cache, `./mvnw -B verify` (unit, Lua, integration with Testcontainers, concurrency, ArchUnit, Spotless check), upload test and JaCoCo reports, `helm lint`, `terraform fmt -check && terraform validate` |
+| `ci.yml` | Pull request, push to `main` | Temurin 25, Maven cache, `./mvnw -B verify` (unit, Lua, integration with Testcontainers, concurrency, ArchUnit, Spotless check), upload test and JaCoCo reports. From Phase 5 also `helm lint`, `terraform fmt -check && terraform validate` |
 | `images.yml` | Push to `main` | Build and push multi-arch images with Docker Buildx (native arm64 runners if available for the repo, otherwise QEMU), tag with the commit SHA |
 | `deploy.yml` | After `images.yml` succeeds | Connect to the VM (SSH with a deploy key, or Tailscale), run `helm upgrade --install --atomic` with `values-oci.yaml` and the new tag, then a smoke test: health of all services and one scripted buyer journey |
 | `nightly.yml` | Schedule (03:00 TRT) | Concurrency tests repeated 20×, a small k6 run against the live demo (protected run, 500 buyers), fail if oversold > 0 |
