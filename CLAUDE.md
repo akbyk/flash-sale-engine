@@ -13,7 +13,7 @@ Guidance for Claude Code (and any human contributor) working in this repository.
 - The full design is in **`docs/design.md`**. Decisions and their reasons are in **`docs/adr/`**. Read the relevant sections before changing anything in that area.
 
 **Current phase:** Phase 1 (The core sale path). *Update this line when a phase is completed.*
-**Next PR:** P1-2 (see `docs/design.md` §17).
+**Next PR:** P1-3 (see `docs/design.md` §17).
 
 ---
 
@@ -118,9 +118,9 @@ Prerequisites: JDK 25 and Docker running. Nothing else needs installing.
 # Fast feedback on one service (and the modules it depends on)
 ./mvnw -pl services/inventory -am verify
 
-# Run a single test class or method
-./mvnw -pl services/inventory -am verify -Dtest=ReserveScriptTest -Dsurefire.failIfNoSpecifiedTests=false
-./mvnw -pl services/inventory -am verify -Dtest='ReservationConcurrencyIT#raceForLastUnits' -Dsurefire.failIfNoSpecifiedTests=false
+# Run a single test class or method: -Dit.test for *IT classes, -Dtest for *Test classes
+./mvnw -pl services/inventory -am verify -Dit.test=ReserveScriptIT -Dfailsafe.failIfNoSpecifiedTests=false
+./mvnw -pl services/inventory -am verify -Dit.test='ReserveScriptIT#twoHundredBuyersGetExactlyTenUnits' -Dfailsafe.failIfNoSpecifiedTests=false
 
 # Format code (run before every commit)
 ./mvnw spotless:apply

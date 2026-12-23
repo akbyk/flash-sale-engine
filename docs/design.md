@@ -356,7 +356,7 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 | Script | Keys | What it does atomically |
 |---|---|---|
 | `arm.lua` | stock, total | If the sale has no total yet, set stock and total together. Otherwise change nothing and report whether the total is the same. |
-| `reserve.lua` | stock, buyer-hold index, hold hash, expiry zset, idem key, jti, committed, total | If the idempotency key exists, return its stored result (this comes first, so a retry works even though the token is already burned). If the token is burned or expired, return `NOT_ADMITTED`. If the buyer already holds a unit, return `ALREADY_RESERVED`. If `stock ≤ 0`, return `SOLD_OUT` when `committed ≥ total`, else `ALL_UNITS_HELD`. Otherwise burn the `jti`, `DECR stock`, write the hold hash (`state=HELD`, `buyerId`, `expiresAt`), index it by buyer, add it to the expiry zset, store the idempotency result. |
+| `reserve.lua` | stock, buyer-hold index, hold hash, expiry zset, idem key, jti, committed, total | If the idempotency key exists, return its stored result (this comes first, so a retry works even though the token is already burned). If the buyer already holds a unit, return `ALREADY_RESERVED` (before the token check, so a buyer who lost the idempotency key in a page refresh still learns which unit is theirs). If the token is burned or expired, return `NOT_ADMITTED`. If `stock ≤ 0`, return `SOLD_OUT` when `committed ≥ total`, else `ALL_UNITS_HELD`. Otherwise burn the `jti`, `DECR stock`, write the hold hash (`state=HELD`, `buyerId`, `expiresAt`), index it by buyer, add it to the expiry zset, store the idempotency result. |
 | `checkout.lua` | hold hash, expiry zset | If the hold is `HELD`, belongs to the buyer and has not expired: set `CHECKING_OUT`, set the new `expiresAt`, update the zset score. If it is already `CHECKING_OUT` for the same buyer and has not expired: return success with the existing `expiresAt`, without extending it, so a retry after a timeout works but cannot hold a unit forever. |
 | `commit.lua` | hold hash, expiry zset, committed counter, stock, drift | If the hold is `HELD` or `CHECKING_OUT`: set `COMMITTED`, remove from zset, `INCR committed`. If it was already `RELEASED` (late confirmation): set `COMMITTED`, `INCR committed`, and take the unit back with `DECR stock` if `stock > 0`, else `INCR drift`. If it is already `COMMITTED`: do nothing. |
 | `release.lua` | hold hash, expiry zset, stock, buyer-hold index, drift | If the hold is `HELD` or `CHECKING_OUT`: set `RELEASED`, remove from zset and buyer index, then `DECR drift` if `drift > 0` (this unit was already sold to a late confirmation), else `INCR stock`. Any other state: do nothing. Returns whether stock changed. |
@@ -628,12 +628,12 @@ sequenceDiagram
     alt idempotency key seen before
         R-->>I: stored reservationId, expiresAt
         I-->>B: same 201 as before
-    else token burned or expired
-        R-->>I: NOT_ADMITTED
-        I-->>B: 403 NOT_ADMITTED
     else buyer already holds
         R-->>I: ALREADY_RESERVED, existing id
         I-->>B: 409 ALREADY_RESERVED
+    else token burned or expired
+        R-->>I: NOT_ADMITTED
+        I-->>B: 403 NOT_ADMITTED
     else no unit free
         R-->>I: ALL_UNITS_HELD or SOLD_OUT
         I-->>B: 409, token not burned
@@ -654,18 +654,19 @@ sequenceDiagram
 -- KEYS[6] burned token     fs:inv:{saleId}:jti:{jti}
 -- KEYS[7] committed        fs:inv:{saleId}:committed
 -- KEYS[8] total            fs:inv:{saleId}:total
--- ARGV: reservationId, buyerId, nowMs, expiresAtMs, requestHash, tokenExpiresAtMs
+-- ARGV: reservationId, buyerId, nowMs, expiresAtMs, tokenAcceptedUntilMs
 
 -- First: a retry must get its old answer, even though its token is burned by now.
 local prior = redis.call('GET', KEYS[5])
 if prior then return {'IDEMPOTENT', prior} end
 
-if redis.call('EXISTS', KEYS[6]) == 1 or tonumber(ARGV[6]) <= tonumber(ARGV[3]) then
-  return {'NOT_ADMITTED'}
-end
-
+-- Before the token check: after a page refresh, a buyer may have lost the key and burned the token.
 local existing = redis.call('GET', KEYS[2])
 if existing then return {'ALREADY_RESERVED', existing} end
+
+if redis.call('EXISTS', KEYS[6]) == 1 or tonumber(ARGV[5]) <= tonumber(ARGV[3]) then
+  return {'NOT_ADMITTED'}
+end
 
 local stock = tonumber(redis.call('GET', KEYS[1]) or '-1')
 if stock <= 0 then
@@ -682,11 +683,11 @@ redis.call('HSET', KEYS[3], 'state', 'HELD', 'buyerId', ARGV[2],
            'createdAt', ARGV[3], 'expiresAt', ARGV[4])
 redis.call('SET', KEYS[2], ARGV[1])
 redis.call('ZADD', KEYS[4], ARGV[4], ARGV[1])
-redis.call('SET', KEYS[5], ARGV[1] .. '|' .. ARGV[4] .. '|' .. ARGV[5], 'EX', 3600)
+redis.call('SET', KEYS[5], ARGV[1] .. '|' .. ARGV[4], 'EX', 3600)
 return {'HELD', ARGV[1], ARGV[4]}
 ```
 
-Notes for the real implementation: stock that was never armed reads as `-1` with a total of 0 and answers `SOLD_OUT` (fail closed); `tokenExpiresAtMs` already includes the 2 s clock skew allowance; the idempotency value stores `expiresAt`, so a replay can return the full original answer, and a hash of the request, so a reused key with a different body is detected in Java; `HSET` with several fields needs Redis 4+; every key contains the `{saleId}` hash tag, so all keys of one sale land on the same slot if we ever move to Redis Cluster.
+Notes: stock that was never armed reads as `-1` with a total of 0 and answers `SOLD_OUT` (fail closed); `tokenAcceptedUntilMs` already includes the 2 s clock skew allowance; the idempotency value stores `expiresAt`, so a replay can return the full original answer. It needs no request hash, because the request has no body and the key already contains sale and buyer; `HSET` with several fields needs Redis 4+; every key contains the `{saleId}` hash tag, so all keys of one sale land on the same slot if we ever move to Redis Cluster.
 
 ### 7.4 Checkout and order creation (transactional outbox)
 
@@ -963,13 +964,13 @@ All keys start with `fs:<owner>:` and contain the sale id in braces `{saleId}` (
 | `fs:wr:{saleId}:stats` | hash | waiting-room | joined, admitted, left | Cleared on reset |
 | `fs:inv:{saleId}:stock` | string (int) | inventory | Units available right now | Cleared on reset |
 | `fs:inv:{saleId}:total` | string (int) | inventory | Total units | Cleared on reset |
-| `fs:inv:{saleId}:hold:{reservationId}` | hash | inventory | `state`, `buyerId`, `createdAt`, `expiresAt` | 1 h safety GC only |
+| `fs:inv:{saleId}:hold:{reservationId}` | hash | inventory | `state`, `buyerId`, `createdAt`, `expiresAt` | None while active, or its unit could never return to stock; 1 h once committed or released |
 | `fs:inv:{saleId}:buyer:{buyerId}` | string | inventory | Active `reservationId` of the buyer | Deleted on release |
 | `fs:inv:{saleId}:expiry` | zset | inventory | member `reservationId`, score `expiresAtMs` | Cleared on reset |
 | `fs:inv:{saleId}:committed` | string (int) | inventory | Units committed by confirmed orders | Cleared on reset |
 | `fs:inv:{saleId}:drift` | string (int) | inventory | Units sold to a late confirmation while no stock was left (should stay 0; paid back by the next release) | Cleared on reset |
 | `fs:inv:{saleId}:jti:{jti}` | string | inventory | Burned admission token | 120 s |
-| `fs:inv:{saleId}:idem:{buyerId}:{key}` | string | inventory | Stored reservation result: `reservationId`, `expiresAt`, request hash | 1 h |
+| `fs:inv:{saleId}:idem:{buyerId}:{key}` | string | inventory | Stored reservation result: `reservationId`, `expiresAt` | 1 h |
 | `fs:inv:{saleId}:sweeper` | string | inventory | Sweeper leader lock | 1 s, renewed |
 | `fs:gw:rl:ip:{ip}` | Bucket4j state | gateway | Per-IP bucket | Managed by Bucket4j |
 | `fs:gw:rl:sim`, `fs:gw:rl:loadtest` | Bucket4j state | gateway | Shared buckets for the simulator and load tests | Managed by Bucket4j |
