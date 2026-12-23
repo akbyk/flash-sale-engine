@@ -22,6 +22,10 @@ import org.springframework.validation.annotation.Validated;
  *     that lives longer could be used twice.
  * @param inventoryUrl where the inventory service is, for example {@code http://inventory:8082}
  * @param inventoryTimeout how long to wait for inventory, first for a connection and then for the answer
+ * @param streamInterval how often a stream of live updates looks for news
+ * @param streamHeartbeat how long a stream may be silent before it sends a sign of life
+ * @param streamDuration when a stream ends, so a forgotten browser tab does not stay forever. A browser that is still
+ *     there connects again by itself.
  */
 @Validated
 @ConfigurationProperties("flashsale.waiting-room")
@@ -35,7 +39,10 @@ public record WaitingRoomProperties(
         Duration admissionDuration,
 
         @NotNull URI inventoryUrl,
-        @DefaultValue("200ms") @DurationMin(millis = 1) Duration inventoryTimeout) {
+        @DefaultValue("200ms") @DurationMin(millis = 1) Duration inventoryTimeout,
+        @DefaultValue("1s") @DurationMin(millis = 10) Duration streamInterval,
+        @DefaultValue("15s") @DurationMin(millis = 10) Duration streamHeartbeat,
+        @DefaultValue("10m") @DurationMin(millis = 10) Duration streamDuration) {
 
     /** Two rounds' worth, so one late round does not slow the line down. At least one, or a slow pace would never start. */
     public int maxBuyersPerRound() {
@@ -47,6 +54,8 @@ public record WaitingRoomProperties(
     public String toString() {
         return "WaitingRoomProperties[admissionRate=" + admissionRate + ", admissionFactor=" + admissionFactor
                 + ", admissionInterval=" + admissionInterval + ", admissionDuration=" + admissionDuration
-                + ", inventoryUrl=" + inventoryUrl + ", inventoryTimeout=" + inventoryTimeout + "]";
+                + ", inventoryUrl=" + inventoryUrl + ", inventoryTimeout=" + inventoryTimeout
+                + ", streamInterval=" + streamInterval + ", streamHeartbeat=" + streamHeartbeat + ", streamDuration="
+                + streamDuration + "]";
     }
 }

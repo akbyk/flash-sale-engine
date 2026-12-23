@@ -297,7 +297,7 @@ Common to all services:
 |---|---|---|
 | `POST /api/v1/sales/{saleId}/queue` | Join the queue. Idempotent per buyer: joining twice keeps the place, and a buyer who can still use their admission gets it again. | `202` with the body of `GET …/queue/me` while waiting; `200` with the admission; `404 SALE_NOT_FOUND`; `409 SALE_NOT_LIVE`; `409 SOLD_OUT`; `503 QUEUE_UNAVAILABLE` |
 | `GET /api/v1/sales/{saleId}/queue/me` | Poll own status. | `200 {status, allUnitsHeld?, position?, estimatedWaitSeconds?, pollAfterSeconds?, admissionToken?, admissionExpiresAt?}` with `status` in `WAITING`, `ADMITTED`, `ADMISSION_EXPIRED`, `SOLD_OUT`, `SALE_ENDED`, `NOT_IN_QUEUE`. `allUnitsHeld` and the numbers are only there while waiting, the token and its expiry only while admitted. |
-| `GET /api/v1/sales/{saleId}/queue/me/stream` | SSE stream of own status. Events: `position`, `admitted`, `all-held`, `sold-out`, `heartbeat` (every 15 s). | `text/event-stream` |
+| `GET /api/v1/sales/{saleId}/queue/me/stream` | SSE stream of own status, see "Live updates" below. | `200` with `text/event-stream`; `404 SALE_NOT_FOUND`; `503 QUEUE_UNAVAILABLE` |
 | `DELETE /api/v1/sales/{saleId}/queue/me` | Leave the queue. A buyer who was already admitted gives up their turn. | `204` |
 
 **Internal API.** `POST /internal/v1/sales/{saleId}/open` and `/close` (both can be repeated; a closed sale never opens again), and `DELETE /internal/v1/sales/{saleId}` to reset (Phase 1, called by sale-control; replaced by `sales.events.v1` in Phase 2). `GET /internal/v1/sales/{saleId}/readiness` (Phase 2, §7.8). `GET /internal/v1/sales/{saleId}/stats` for the dashboard.
@@ -325,6 +325,20 @@ When no unit is free, admission pauses and waiting buyers see `allUnitsHeld`. Th
 | `admit.lua` | One round of the admission loop, see above. |
 
 **Poll pace.** Clients that poll wait `pollAfterSeconds` before asking again, so the server controls the load. The first 50 in line get 1 s. Everyone else gets `queueLength / 150`, kept between 2 and 15 s. A full queue of 3,000 therefore polls about 250 times a second instead of about 2,000.
+
+**Live updates.** `GET …/queue/me/stream` sends the current status at once and then every change. The data of each event is the same JSON as in `GET …/queue/me`.
+
+| Event | Meaning | Ends the stream |
+|---|---|---|
+| `position` | The place in line or the estimated wait has changed. | |
+| `all-held` | The line stands still because all units are held. | |
+| `admitted` | The buyer's turn. Contains the token. | |
+| `admission-expired` | The token was not used in time. Join again. | Yes |
+| `sold-out`, `sale-ended` | The sale is over. | Yes |
+| `not-in-queue` | The buyer never joined, or has left. | Yes |
+| `heartbeat` | Sent after 15 s of silence. It keeps proxies from closing the connection and finds out when the buyer has gone. | |
+
+Each stream is one virtual thread that runs `status.lua` once a second. The admission loop does not push to the streams, because it may run on another replica than the one the buyer is connected to. So an event arrives up to a second late. During a short Redis outage the streams stay open. Every stream ends after 10 minutes, and all of them end when the service stops. A browser connects again by itself when a stream ends, so the page must close its side after an event that ends the stream. It does not try again after an error response such as `503`, so then the page itself must open a new stream after a short wait.
 
 **Admission token.** A compact HMAC-SHA256 token (not a full JWT library, to keep it small and explainable):
 
