@@ -1,0 +1,6 @@
+# Matches deploy/docker-compose.yml. The password is fake.
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/flashsale
+    username: orders
+    password: local-orders
