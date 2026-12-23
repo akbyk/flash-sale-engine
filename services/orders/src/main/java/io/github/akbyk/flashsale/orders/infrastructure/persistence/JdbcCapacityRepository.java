@@ -39,4 +39,27 @@ class JdbcCapacityRepository implements CapacityRepository {
                 .single();
         return stored.equals(terms);
     }
+
+    @Override
+    public boolean exists(UUID saleId) {
+        return jdbc.sql("select exists (select 1 from sale_capacity where sale_id = :saleId)")
+                .param("saleId", saleId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    /**
+     * The backstop. Postgres locks the row, so parallel checkouts take turns. Each one that waited checks the condition
+     * again with the new value. Reading the counter first and deciding in Java would let two buyers take the last unit.
+     */
+    @Override
+    public boolean takeUnit(UUID saleId) {
+        int updated = jdbc.sql("""
+                update sale_capacity
+                   set committed = committed + 1
+                 where sale_id = :saleId
+                   and committed < total_stock
+                """).param("saleId", saleId).update();
+        return updated == 1;
+    }
 }
