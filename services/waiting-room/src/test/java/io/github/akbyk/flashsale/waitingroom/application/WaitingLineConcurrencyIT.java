@@ -7,8 +7,10 @@ import io.github.akbyk.flashsale.waitingroom.domain.JoinResult;
 import io.github.akbyk.flashsale.waitingroom.domain.JoinResult.Joined;
 import io.github.akbyk.flashsale.waitingroom.domain.JoinResult.SaleNotLive;
 import io.github.akbyk.flashsale.waitingroom.domain.QueuePlace;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -46,6 +48,7 @@ class WaitingLineConcurrencyIT {
 
     @AfterEach
     void cleanUp() {
+        redis.opsForSet().remove("fs:wr:sales", saleId.toString());
         redis.delete(redis.keys("fs:wr:{" + saleId + "}:*"));
     }
 
@@ -65,7 +68,7 @@ class WaitingLineConcurrencyIT {
 
         List<JoinResult> results = joinTogether(50, () -> buyerId, () -> {});
 
-        assertThat(results).hasSize(50).containsOnly(new Joined(new QueuePlace(1, 1)));
+        assertThat(results).hasSize(50).containsOnly(new Joined(new QueuePlace(1, 1, false, Optional.empty())));
     }
 
     /** The line must stop growing at the moment the sale closes, even for requests that are already on their way. */
@@ -91,7 +94,7 @@ class WaitingLineConcurrencyIT {
                 UUID buyerId = buyer.get();
                 futures.add(executor.submit(() -> {
                     start.await();
-                    return line.join(saleId, buyerId);
+                    return line.join(saleId, buyerId, Instant.now());
                 }));
             }
             start.countDown();

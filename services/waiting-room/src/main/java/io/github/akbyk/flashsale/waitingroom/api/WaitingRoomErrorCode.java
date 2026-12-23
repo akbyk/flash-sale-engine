@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 enum WaitingRoomErrorCode implements ErrorCode {
     SALE_NOT_FOUND(HttpStatus.NOT_FOUND, "Sale not found"),
     SALE_NOT_LIVE(HttpStatus.CONFLICT, "Sale not live"),
+    SOLD_OUT(HttpStatus.CONFLICT, "Sold out"),
     QUEUE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Queue unavailable");
 
     private final HttpStatus status;

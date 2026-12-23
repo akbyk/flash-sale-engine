@@ -7,13 +7,16 @@ import io.github.akbyk.flashsale.inventory.application.ReservationAttempt;
 import io.github.akbyk.flashsale.inventory.application.StockGate;
 import io.github.akbyk.flashsale.inventory.domain.CheckoutResult;
 import io.github.akbyk.flashsale.inventory.domain.ReservationResult;
+import io.github.akbyk.flashsale.inventory.domain.StockCheck;
 import io.github.akbyk.flashsale.inventory.domain.StockLevel;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
@@ -141,23 +144,34 @@ class RedisStockGate implements StockGate {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public Optional<StockLevel> stockLevel(UUID saleId) {
-        List<String> counters = scripts.execute(
-                STOCK,
-                List.of(
-                        InventoryKeys.of(saleId, "total"),
-                        InventoryKeys.of(saleId, "stock"),
-                        InventoryKeys.of(saleId, "committed"),
-                        InventoryKeys.of(saleId, "expiry")));
-        if (counters.isEmpty()) {
+        return check(saleId, List.of()).map(StockCheck::level);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public Optional<StockCheck> check(UUID saleId, List<UUID> buyerIds) {
+        Stream<String> counters = Stream.of("total", "stock", "committed", "expiry");
+        Stream<String> buyers = buyerIds.stream().map(buyerId -> "buyer:" + buyerId);
+        List<String> keys = Stream.concat(counters, buyers)
+                .map(name -> InventoryKeys.of(saleId, name))
+                .toList();
+        List<String> answer = scripts.execute(STOCK, keys);
+        if (answer.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(new StockLevel(
-                Integer.parseInt(counters.get(0)),
-                Integer.parseInt(counters.get(1)),
-                Integer.parseInt(counters.get(2)),
-                Integer.parseInt(counters.get(3))));
+        StockLevel level = new StockLevel(
+                Integer.parseInt(answer.get(0)),
+                Integer.parseInt(answer.get(1)),
+                Integer.parseInt(answer.get(2)),
+                Integer.parseInt(answer.get(3)));
+        Set<UUID> holders = new HashSet<>();
+        for (int i = 0; i < buyerIds.size(); i++) {
+            if (answer.get(4 + i).equals("1")) {
+                holders.add(buyerIds.get(i));
+            }
+        }
+        return Optional.of(new StockCheck(level, holders));
     }
 
     @Override

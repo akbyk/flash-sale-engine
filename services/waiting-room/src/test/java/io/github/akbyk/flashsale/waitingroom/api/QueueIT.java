@@ -3,6 +3,7 @@ package io.github.akbyk.flashsale.waitingroom.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.akbyk.flashsale.platform.testsupport.RedisTestConfiguration;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,7 @@ class QueueIT {
 
     @AfterEach
     void cleanUp() {
+        redis.opsForSet().remove("fs:wr:sales", saleId.toString());
         redis.delete(redis.keys("fs:wr:{" + saleId + "}:*"));
     }
 
@@ -85,6 +87,41 @@ class QueueIT {
     }
 
     @Test
+    void whileAllUnitsAreHeldThereIsNoEstimate() {
+        change("open", HttpStatus.NO_CONTENT);
+        join(first);
+        redis.opsForHash().put("fs:wr:{" + saleId + "}:loop", "allUnitsHeld", "1");
+
+        assertStatus(first, """
+                {"status": "WAITING", "allUnitsHeld": true, "position": 1, "pollAfterSeconds": 1}""");
+    }
+
+    @Test
+    void aSoldOutSaleTakesNobody() {
+        change("open", HttpStatus.NO_CONTENT);
+        join(first);
+        redis.opsForValue().set("fs:wr:{" + saleId + "}:state", "SOLD_OUT");
+
+        assertStatus(first, "{\"status\": \"SOLD_OUT\"}");
+        assertProblem(join(second), 409, "SOLD_OUT");
+        assertProblem(change("open", HttpStatus.CONFLICT), 409, "SALE_NOT_LIVE");
+    }
+
+    @Test
+    void anExpiredAdmissionIsReportedAndJoiningAgainStartsAtTheBack() {
+        change("open", HttpStatus.NO_CONTENT);
+        redis.opsForHash()
+                .putAll(
+                        "fs:wr:{" + saleId + "}:admitted:" + first,
+                        Map.of("jti", UUID.randomUUID().toString(), "expiresAt", "1000"));
+        assertStatus(first, "{\"status\": \"ADMISSION_EXPIRED\"}");
+
+        join(second);
+        assertThat(join(first)).bodyJson().isStrictlyEqualTo(waiting(2));
+        assertStatus(first, waiting(2));
+    }
+
+    @Test
     void theBuyerIdIsRequired() {
         assertProblem(mvc.post().uri(QUEUE, saleId).exchange(), 400, "MALFORMED_REQUEST");
     }
@@ -122,7 +159,7 @@ class QueueIT {
     }
 
     private static String waiting(int position) {
-        return "{\"status\": \"WAITING\", \"position\": " + position
+        return "{\"status\": \"WAITING\", \"allUnitsHeld\": false, \"position\": " + position
                 + ", \"estimatedWaitSeconds\": 1, \"pollAfterSeconds\": 1}";
     }
 
