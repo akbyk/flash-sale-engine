@@ -1,4 +1,13 @@
 # Added to the main application.yml in every test.
+spring:
+  datasource:
+    hikari:
+      # Several test applications share one Postgres with 100 connections.
+      minimum-idle: 1
+      connection-timeout: 30000
+      data-source-properties:
+        socketTimeout: 30
+
 flashsale:
   orders:
     # Nothing listens there. Tests that need inventory import FakeInventory, which sets its own address.
