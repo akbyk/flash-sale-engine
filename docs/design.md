@@ -295,12 +295,12 @@ Common to all services:
 
 | Method and path | Purpose | Responses |
 |---|---|---|
-| `POST /api/v1/sales/{saleId}/queue` | Join the queue. Idempotent per buyer: joining twice returns the same ticket. | `202 {ticketId, position, estimatedWaitSeconds, pollAfterSeconds}`; `404 SALE_NOT_FOUND`; `409 SALE_NOT_LIVE`; `409 SOLD_OUT` |
-| `GET /api/v1/sales/{saleId}/queue/me` | Poll own status. | `200 {status, allUnitsHeld, position, estimatedWaitSeconds, pollAfterSeconds, admissionToken?, admissionExpiresAt?}` with `status` in `WAITING`, `ADMITTED`, `ADMISSION_EXPIRED`, `SOLD_OUT`, `NOT_IN_QUEUE` |
+| `POST /api/v1/sales/{saleId}/queue` | Join the queue. Idempotent per buyer: joining twice keeps the place. | `202 {status, position, estimatedWaitSeconds, pollAfterSeconds}`; `404 SALE_NOT_FOUND`; `409 SALE_NOT_LIVE`; `409 SOLD_OUT`; `503 QUEUE_UNAVAILABLE` |
+| `GET /api/v1/sales/{saleId}/queue/me` | Poll own status. | `200 {status, allUnitsHeld, position, estimatedWaitSeconds, pollAfterSeconds, admissionToken?, admissionExpiresAt?}` with `status` in `WAITING`, `ADMITTED`, `ADMISSION_EXPIRED`, `SOLD_OUT`, `SALE_ENDED`, `NOT_IN_QUEUE`. The numbers are only there while waiting. |
 | `GET /api/v1/sales/{saleId}/queue/me/stream` | SSE stream of own status. Events: `position`, `admitted`, `all-held`, `sold-out`, `heartbeat` (every 15 s). | `text/event-stream` |
 | `DELETE /api/v1/sales/{saleId}/queue/me` | Leave the queue. | `204` |
 
-**Internal API.** `POST /internal/v1/sales/{saleId}/open` and `/close`, and `DELETE /internal/v1/sales/{saleId}` to reset (Phase 1, called by sale-control; replaced by `sales.events.v1` in Phase 2). `GET /internal/v1/sales/{saleId}/readiness` (Phase 2, §7.8). `GET /internal/v1/sales/{saleId}/stats` for the dashboard.
+**Internal API.** `POST /internal/v1/sales/{saleId}/open` and `/close` (both can be repeated; a closed sale never opens again), and `DELETE /internal/v1/sales/{saleId}` to reset (Phase 1, called by sale-control; replaced by `sales.events.v1` in Phase 2). `GET /internal/v1/sales/{saleId}/readiness` (Phase 2, §7.8). `GET /internal/v1/sales/{saleId}/stats` for the dashboard.
 
 **Admission loop.** A scheduler ticks every 100 ms. Only one replica runs it at a time, guarded by a Redis lock (`SET fs:wr:{saleId}:leader <instanceId> NX PX 1000`, renewed each tick). Each tick:
 
@@ -523,6 +523,7 @@ General errors come from `platform/web`. Business codes are defined by the servi
 | `RUN_IN_PROGRESS` | 409 | A demo run is already going. |
 | `COOLDOWN` | 429 | Demo resting between runs; `Retry-After` set. |
 | `STOCK_UNAVAILABLE` | 503 | Redis or inventory unreachable, too slow or circuit open. Fail closed: the unit may have been reserved, but the buyer is not told so. Repeating the request with the same `Idempotency-Key` gives the real answer. `Retry-After` set. |
+| `QUEUE_UNAVAILABLE` | 503 | Redis unreachable or too slow for the waiting room. Joining again is safe. `Retry-After` set. |
 | `ORDERS_UNAVAILABLE` | 503 | Postgres unreachable, too slow or overloaded. The order may exist. Repeating the request with the same `Idempotency-Key` gives the real answer. `Retry-After` set. |
 
 ### 6.10 Events
@@ -608,11 +609,11 @@ sequenceDiagram
 ### 7.2 Join the queue and get admitted
 
 1. The buyer calls `POST /api/v1/sales/{saleId}/queue`. The gateway checks the rate limit and attaches `X-Buyer-Id`.
-2. waiting-room checks the sale is `LIVE` (local cache of `sales.events.v1`, refreshed on each event) and not sold out.
-3. `join.lua` runs atomically: if the buyer already has a ticket, return it. If they have an admission that is still valid, return that. Otherwise `INCR fs:wr:{saleId}:seq` for a sequence number and `ZADD fs:wr:{saleId}:queue <seq> <buyerId>`. Return `ZRANK` as the position.
-4. Response `202 {ticketId, position, estimatedWaitSeconds, pollAfterSeconds}`. A real visitor opens the SSE stream; simulated buyers poll.
-5. The admission loop (§6.2) pops buyers from the front. For each, `admit.lua` deletes the ticket and writes `fs:wr:{saleId}:admitted:{buyerId}` with `jti` and `expiresAt` (60 s from now), and the service signs the token.
-6. The buyer gets the token by SSE or by the next poll. If they do not use it within 60 s, it expires and their status becomes `ADMISSION_EXPIRED`. Because the ticket is gone, joining again gives them a new place at the back of the line.
+2. `join.lua` checks that the sale is open (`fs:wr:{saleId}:state`) and not sold out. The check is in the script, so nobody can join after the sale has closed.
+3. In the same step: if the buyer is already in line, return their place. If they have an admission that is still valid, return that. Otherwise `INCR fs:wr:{saleId}:seq` for a sequence number and `ZADD fs:wr:{saleId}:queue <seq> <buyerId>`. Return `ZRANK` as the position.
+4. Response `202 {status, position, estimatedWaitSeconds, pollAfterSeconds}`. A real visitor opens the SSE stream; simulated buyers poll.
+5. The admission loop (§6.2) pops buyers from the front. For each, `admit.lua` takes them out of the line and writes `fs:wr:{saleId}:admitted:{buyerId}` with `jti` and `expiresAt` (60 s from now), and the service signs the token.
+6. The buyer gets the token by SSE or by the next poll. If they do not use it within 60 s, it expires and their status becomes `ADMISSION_EXPIRED`. Because they are no longer in line, joining again gives them a new place at the back of the line.
 
 **Why a sorted set with a sequence number and not the clock?** Two joins in the same millisecond would tie on a timestamp. `INCR` gives a strict total order, and the sequence number never repeats inside a sale.
 
@@ -961,9 +962,9 @@ All keys start with `fs:<owner>:` and contain the sale id in braces `{saleId}` (
 
 | Key | Type | Owner | Content | Expiry |
 |---|---|---|---|---|
+| `fs:wr:{saleId}:state` | string | waiting-room | `OPEN` or `CLOSED`; missing means the sale is unknown | Cleared on reset |
 | `fs:wr:{saleId}:seq` | string | waiting-room | Join sequence counter | Cleared on reset |
-| `fs:wr:{saleId}:queue` | zset | waiting-room | member `buyerId`, score `seq` | Cleared on reset |
-| `fs:wr:{saleId}:ticket:{buyerId}` | string | waiting-room | `ticketId` (makes join idempotent) | 1 h; deleted on admission |
+| `fs:wr:{saleId}:queue` | zset | waiting-room | member `buyerId`, score `seq`. Being a member is the ticket, so joining twice is harmless | Cleared on reset |
 | `fs:wr:{saleId}:admitted:{buyerId}` | hash | waiting-room | `jti`, `expiresAt`. Valid until `expiresAt`; kept longer so status can say `ADMISSION_EXPIRED` | 10 min |
 | `fs:wr:{saleId}:leader` | string | waiting-room | Instance id holding the admission loop | 1 s, renewed |
 | `fs:wr:{saleId}:stats` | hash | waiting-room | joined, admitted, left | Cleared on reset |

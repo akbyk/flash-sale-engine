@@ -4,6 +4,19 @@ spring:
   threads:
     virtual:
       enabled: true
+  data:
+    redis:
+      # A buyer should get a quick 503 instead of waiting for a slow Redis.
+      connect-timeout: 200ms
+      timeout: 200ms
 
 server:
   port: 8081
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          # Without Redis there is no line, so this service should not get requests.
+          include: readinessState,redis
