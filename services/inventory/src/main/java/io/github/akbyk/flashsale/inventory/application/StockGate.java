@@ -1,0 +1,9 @@
+package io.github.akbyk.flashsale.inventory.application;
+
+import java.util.UUID;
+
+/** Decides who gets a unit. Every method is one atomic step. */
+public interface StockGate {
+
+    ArmResult arm(UUID saleId, int total);
+}

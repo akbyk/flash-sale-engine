@@ -344,7 +344,7 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 
 | Method and path | Purpose |
 |---|---|
-| `POST /internal/v1/sales/{saleId}/arm` | Load `total` stock into Redis before a sale starts. Idempotent per sale. |
+| `POST /internal/v1/sales/{saleId}/arm` | Load `total` stock into Redis before a sale starts. Body `{total}`. Answers `204`. Idempotent per sale: a repeat never refills the stock, and a different total gets `409 SALE_ALREADY_ARMED`. |
 | `POST /internal/v1/sales/{saleId}/reservations/{reservationId}/checkout` | Called by orders, which passes the buyer in `X-Buyer-Id`. Moves the hold from `HELD` to `CHECKING_OUT` and extends its expiry to 5 min. Safe to repeat: the same buyer gets the same answer while the hold is `CHECKING_OUT`. Fails with `409 HOLD_EXPIRED` or `403 HOLD_NOT_OWNED`. |
 | `POST /internal/v1/sales/{saleId}/reservations/{reservationId}/commit` | Phase 1 only, called by orders. Runs `commit.lua`. Replaced by `OrderConfirmed` in Phase 2. |
 | `DELETE /internal/v1/sales/{saleId}` | Phase 1 only, called by sale-control. Clears the sale's keys. Replaced by `SaleReset` in Phase 2. |
@@ -355,6 +355,7 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 
 | Script | Keys | What it does atomically |
 |---|---|---|
+| `arm.lua` | stock, total | If the sale has no total yet, set stock and total together. Otherwise change nothing and report whether the total is the same. |
 | `reserve.lua` | stock, buyer-hold index, hold hash, expiry zset, idem key, jti, committed, total | If the idempotency key exists, return its stored result (this comes first, so a retry works even though the token is already burned). If the token is burned or expired, return `NOT_ADMITTED`. If the buyer already holds a unit, return `ALREADY_RESERVED`. If `stock ≤ 0`, return `SOLD_OUT` when `committed ≥ total`, else `ALL_UNITS_HELD`. Otherwise burn the `jti`, `DECR stock`, write the hold hash (`state=HELD`, `buyerId`, `expiresAt`), index it by buyer, add it to the expiry zset, store the idempotency result. |
 | `checkout.lua` | hold hash, expiry zset | If the hold is `HELD`, belongs to the buyer and has not expired: set `CHECKING_OUT`, set the new `expiresAt`, update the zset score. If it is already `CHECKING_OUT` for the same buyer and has not expired: return success with the existing `expiresAt`, without extending it, so a retry after a timeout works but cannot hold a unit forever. |
 | `commit.lua` | hold hash, expiry zset, committed counter, stock, drift | If the hold is `HELD` or `CHECKING_OUT`: set `COMMITTED`, remove from zset, `INCR committed`. If it was already `RELEASED` (late confirmation): set `COMMITTED`, `INCR committed`, and take the unit back with `DECR stock` if `stock > 0`, else `INCR drift`. If it is already `COMMITTED`: do nothing. |
@@ -509,6 +510,7 @@ General errors come from `platform/web`. Business codes are defined by the servi
 | `SOLD_OUT` | 409 | Every unit is sold (from Redis), or the Postgres backstop refused the order. |
 | `NOT_ADMITTED` | 403 | Missing, invalid, expired or already used admission token. |
 | `ALREADY_RESERVED` | 409 | Buyer already holds a unit in this sale. |
+| `SALE_ALREADY_ARMED` | 409 | Internal: the sale was loaded with a different total. |
 | `ALREADY_ORDERED` | 409 | Buyer already has an order in this sale. |
 | `HOLD_EXPIRED` | 409 | The hold ran out before checkout. |
 | `HOLD_NOT_OWNED` | 403 | The reservation belongs to another buyer. |
