@@ -2,13 +2,16 @@ package io.github.akbyk.flashsale.inventory.infrastructure.redis;
 
 import io.github.akbyk.flashsale.inventory.application.ArmResult;
 import io.github.akbyk.flashsale.inventory.application.CommitResult;
+import io.github.akbyk.flashsale.inventory.application.ReleaseResult;
 import io.github.akbyk.flashsale.inventory.application.ReservationAttempt;
 import io.github.akbyk.flashsale.inventory.application.StockGate;
 import io.github.akbyk.flashsale.inventory.application.StockUnavailableException;
 import io.github.akbyk.flashsale.inventory.domain.CheckoutResult;
 import io.github.akbyk.flashsale.inventory.domain.ReservationResult;
+import io.github.akbyk.flashsale.inventory.domain.StockLevel;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
@@ -31,6 +34,12 @@ class RedisStockGate implements StockGate {
 
     private static final RedisScript<String> COMMIT =
             RedisScript.of(new ClassPathResource("lua/commit.lua"), String.class);
+
+    private static final RedisScript<String> RELEASE =
+            RedisScript.of(new ClassPathResource("lua/release.lua"), String.class);
+
+    @SuppressWarnings("rawtypes")
+    private static final RedisScript<List> STOCK = RedisScript.of(new ClassPathResource("lua/stock.lua"), List.class);
 
     private final StringRedisTemplate redis;
 
@@ -110,6 +119,33 @@ class RedisStockGate implements StockGate {
                 key(saleId, "drift"),
                 key(saleId, "buyer:"));
         return CommitResult.valueOf(execute(COMMIT, keys, reservationId.toString()));
+    }
+
+    @Override
+    public ReleaseResult giveBack(UUID saleId, UUID reservationId, UUID buyerId) {
+        List<String> keys = List.of(
+                key(saleId, "hold:" + reservationId),
+                key(saleId, "expiry"),
+                key(saleId, "stock"),
+                key(saleId, "drift"),
+                key(saleId, "buyer:"));
+        return ReleaseResult.valueOf(execute(RELEASE, keys, reservationId.toString(), buyerId.toString()));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public Optional<StockLevel> stockLevel(UUID saleId) {
+        List<String> counters = execute(
+                STOCK,
+                List.of(key(saleId, "total"), key(saleId, "stock"), key(saleId, "committed"), key(saleId, "expiry")));
+        if (counters.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(new StockLevel(
+                Integer.parseInt(counters.get(0)),
+                Integer.parseInt(counters.get(1)),
+                Integer.parseInt(counters.get(2)),
+                Integer.parseInt(counters.get(3))));
     }
 
     /** Fails closed: without a clear answer from Redis, nothing counts as reserved. */
