@@ -12,17 +12,20 @@ import org.springframework.validation.annotation.Validated;
  *     default on purpose: a forgotten key must stop the start, not fall back to a known one.
  * @param holdDuration how long a buyer keeps a unit without checking out
  * @param checkoutDuration how long the unit stays reserved for the payment, counted from the checkout
+ * @param sweepInterval pause between two searches for expired holds
  */
 @Validated
 @ConfigurationProperties("flashsale.inventory")
 public record InventoryProperties(
         @NotBlank String admissionTokenKey,
         @DefaultValue("60s") @DurationMin(seconds = 1) Duration holdDuration,
-        @DefaultValue("5m") @DurationMin(seconds = 1) Duration checkoutDuration) {
+        @DefaultValue("5m") @DurationMin(seconds = 1) Duration checkoutDuration,
+        @DefaultValue("500ms") @DurationMin(millis = 10) Duration sweepInterval) {
 
     /** The generated version would print the key. */
     @Override
     public String toString() {
-        return "InventoryProperties[holdDuration=" + holdDuration + ", checkoutDuration=" + checkoutDuration + "]";
+        return "InventoryProperties[holdDuration=" + holdDuration + ", checkoutDuration=" + checkoutDuration
+                + ", sweepInterval=" + sweepInterval + "]";
     }
 }

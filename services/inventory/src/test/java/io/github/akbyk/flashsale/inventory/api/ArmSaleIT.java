@@ -38,6 +38,7 @@ class ArmSaleIT {
     @AfterEach
     void cleanUp() {
         redis.delete(List.of(stockKey, totalKey));
+        redis.opsForSet().remove("fs:inv:sales", saleId.toString());
     }
 
     @Test

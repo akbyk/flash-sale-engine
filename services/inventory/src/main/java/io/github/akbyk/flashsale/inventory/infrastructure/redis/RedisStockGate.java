@@ -5,17 +5,16 @@ import io.github.akbyk.flashsale.inventory.application.CommitResult;
 import io.github.akbyk.flashsale.inventory.application.ReleaseResult;
 import io.github.akbyk.flashsale.inventory.application.ReservationAttempt;
 import io.github.akbyk.flashsale.inventory.application.StockGate;
-import io.github.akbyk.flashsale.inventory.application.StockUnavailableException;
 import io.github.akbyk.flashsale.inventory.domain.CheckoutResult;
 import io.github.akbyk.flashsale.inventory.domain.ReservationResult;
 import io.github.akbyk.flashsale.inventory.domain.StockLevel;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.dao.DataAccessException;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
@@ -41,15 +40,24 @@ class RedisStockGate implements StockGate {
     @SuppressWarnings("rawtypes")
     private static final RedisScript<List> STOCK = RedisScript.of(new ClassPathResource("lua/stock.lua"), List.class);
 
-    private final StringRedisTemplate redis;
+    @SuppressWarnings("rawtypes")
+    private static final RedisScript<List> SWEEP = RedisScript.of(new ClassPathResource("lua/sweep.lua"), List.class);
 
-    RedisStockGate(StringRedisTemplate redis) {
-        this.redis = redis;
+    private final RedisScripts scripts;
+
+    RedisStockGate(RedisScripts scripts) {
+        this.scripts = scripts;
     }
 
     @Override
     public ArmResult arm(UUID saleId, int total) {
-        String result = execute(ARM, List.of(key(saleId, "stock"), key(saleId, "total")), String.valueOf(total));
+        // Listed first: a sale that is listed but not loaded is harmless, but holds of a loaded sale that is not
+        // listed would never expire. A separate call, because the list has no {saleId} (see InventoryKeys).
+        scripts.call(redis -> redis.opsForSet().add(InventoryKeys.SALES, saleId.toString()));
+        String result = scripts.execute(
+                ARM,
+                List.of(InventoryKeys.of(saleId, "stock"), InventoryKeys.of(saleId, "total")),
+                String.valueOf(total));
         return ArmResult.valueOf(result);
     }
 
@@ -60,15 +68,15 @@ class RedisStockGate implements StockGate {
         UUID buyerId = attempt.token().buyerId();
         // Same order as KEYS and ARGV at the top of reserve.lua.
         List<String> keys = List.of(
-                key(saleId, "stock"),
-                key(saleId, "buyer:" + buyerId),
-                key(saleId, "hold:" + attempt.reservationId()),
-                key(saleId, "expiry"),
-                key(saleId, "idem:" + buyerId + ":" + attempt.idempotencyKey()),
-                key(saleId, "jti:" + attempt.token().jti()),
-                key(saleId, "committed"),
-                key(saleId, "total"));
-        List<String> answer = execute(
+                InventoryKeys.of(saleId, "stock"),
+                InventoryKeys.of(saleId, "buyer:" + buyerId),
+                InventoryKeys.of(saleId, "hold:" + attempt.reservationId()),
+                InventoryKeys.of(saleId, "expiry"),
+                InventoryKeys.of(saleId, "idem:" + buyerId + ":" + attempt.idempotencyKey()),
+                InventoryKeys.of(saleId, "jti:" + attempt.token().jti()),
+                InventoryKeys.of(saleId, "committed"),
+                InventoryKeys.of(saleId, "total"));
+        List<String> answer = scripts.execute(
                 RESERVE,
                 keys,
                 attempt.reservationId().toString(),
@@ -93,9 +101,9 @@ class RedisStockGate implements StockGate {
     @Override
     @SuppressWarnings("unchecked")
     public CheckoutResult checkOut(UUID saleId, UUID reservationId, UUID buyerId, Instant now, Instant newExpiresAt) {
-        List<String> answer = execute(
+        List<String> answer = scripts.execute(
                 CHECKOUT,
-                List.of(key(saleId, "hold:" + reservationId), key(saleId, "expiry")),
+                List.of(InventoryKeys.of(saleId, "hold:" + reservationId), InventoryKeys.of(saleId, "expiry")),
                 reservationId.toString(),
                 buyerId.toString(),
                 millis(now),
@@ -112,32 +120,36 @@ class RedisStockGate implements StockGate {
     @Override
     public CommitResult commit(UUID saleId, UUID reservationId) {
         List<String> keys = List.of(
-                key(saleId, "hold:" + reservationId),
-                key(saleId, "expiry"),
-                key(saleId, "committed"),
-                key(saleId, "stock"),
-                key(saleId, "drift"),
-                key(saleId, "buyer:"));
-        return CommitResult.valueOf(execute(COMMIT, keys, reservationId.toString()));
+                InventoryKeys.of(saleId, "hold:" + reservationId),
+                InventoryKeys.of(saleId, "expiry"),
+                InventoryKeys.of(saleId, "committed"),
+                InventoryKeys.of(saleId, "stock"),
+                InventoryKeys.of(saleId, "drift"),
+                InventoryKeys.of(saleId, "buyer:"));
+        return CommitResult.valueOf(scripts.execute(COMMIT, keys, reservationId.toString()));
     }
 
     @Override
     public ReleaseResult giveBack(UUID saleId, UUID reservationId, UUID buyerId) {
         List<String> keys = List.of(
-                key(saleId, "hold:" + reservationId),
-                key(saleId, "expiry"),
-                key(saleId, "stock"),
-                key(saleId, "drift"),
-                key(saleId, "buyer:"));
-        return ReleaseResult.valueOf(execute(RELEASE, keys, reservationId.toString(), buyerId.toString()));
+                InventoryKeys.of(saleId, "hold:" + reservationId),
+                InventoryKeys.of(saleId, "expiry"),
+                InventoryKeys.of(saleId, "stock"),
+                InventoryKeys.of(saleId, "drift"),
+                InventoryKeys.of(saleId, "buyer:"));
+        return ReleaseResult.valueOf(scripts.execute(RELEASE, keys, reservationId.toString(), buyerId.toString()));
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public Optional<StockLevel> stockLevel(UUID saleId) {
-        List<String> counters = execute(
+        List<String> counters = scripts.execute(
                 STOCK,
-                List.of(key(saleId, "total"), key(saleId, "stock"), key(saleId, "committed"), key(saleId, "expiry")));
+                List.of(
+                        InventoryKeys.of(saleId, "total"),
+                        InventoryKeys.of(saleId, "stock"),
+                        InventoryKeys.of(saleId, "committed"),
+                        InventoryKeys.of(saleId, "expiry")));
         if (counters.isEmpty()) {
             return Optional.empty();
         }
@@ -148,13 +160,22 @@ class RedisStockGate implements StockGate {
                 Integer.parseInt(counters.get(3))));
     }
 
-    /** Fails closed: without a clear answer from Redis, nothing counts as reserved. */
-    private <T> T execute(RedisScript<T> script, List<String> keys, String... args) {
-        try {
-            return redis.execute(script, keys, (Object[]) args);
-        } catch (DataAccessException e) {
-            throw new StockUnavailableException(e);
-        }
+    @Override
+    public Set<UUID> loadedSales() {
+        return scripts.call(redis -> redis.opsForSet().members(InventoryKeys.SALES)).stream()
+                .map(UUID::fromString)
+                .collect(Collectors.toSet());
+    }
+
+    @Override
+    public int releaseExpired(UUID saleId, Instant now, int limit) {
+        List<String> keys = List.of(
+                InventoryKeys.of(saleId, "expiry"),
+                InventoryKeys.of(saleId, "stock"),
+                InventoryKeys.of(saleId, "drift"),
+                InventoryKeys.of(saleId, "hold:"),
+                InventoryKeys.of(saleId, "buyer:"));
+        return scripts.execute(SWEEP, keys, millis(now), String.valueOf(limit)).size();
     }
 
     private static ReservationResult held(String reservationId, String expiresAtMillis) {
@@ -167,10 +188,5 @@ class RedisStockGate implements StockGate {
 
     private static String millis(Instant instant) {
         return String.valueOf(instant.toEpochMilli());
-    }
-
-    /** The braces are part of the key: Redis Cluster keeps keys with the same text in braces together. */
-    private static String key(UUID saleId, String name) {
-        return "fs:inv:{" + saleId + "}:" + name;
     }
 }

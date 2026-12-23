@@ -5,6 +5,7 @@ import io.github.akbyk.flashsale.inventory.domain.ReservationResult;
 import io.github.akbyk.flashsale.inventory.domain.StockLevel;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** Decides who gets a unit. Every method is one atomic step. */
@@ -23,4 +24,9 @@ public interface StockGate {
 
     /** Empty if the sale was never loaded. */
     Optional<StockLevel> stockLevel(UUID saleId);
+
+    Set<UUID> loadedSales();
+
+    /** Returns the units of up to {@code limit} expired holds to stock, and says how many there were. */
+    int releaseExpired(UUID saleId, Instant now, int limit);
 }

@@ -9,3 +9,5 @@ spring:
 flashsale:
   inventory:
     admission-token-key: fake-test-admission-token-key-do-not-use
+    # Off in practice, so that it does not interfere. Tests of the sweeper set their own interval.
+    sweep-interval: 1h
