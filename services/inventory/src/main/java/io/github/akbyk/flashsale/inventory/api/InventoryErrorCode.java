@@ -8,6 +8,9 @@ enum InventoryErrorCode implements ErrorCode {
     ALREADY_RESERVED(HttpStatus.CONFLICT, "Already reserved"),
     ALL_UNITS_HELD(HttpStatus.CONFLICT, "All units held"),
     SOLD_OUT(HttpStatus.CONFLICT, "Sold out"),
+    HOLD_EXPIRED(HttpStatus.CONFLICT, "Hold expired"),
+    HOLD_NOT_OWNED(HttpStatus.FORBIDDEN, "Hold not owned"),
+    RESERVATION_NOT_FOUND(HttpStatus.NOT_FOUND, "Reservation not found"),
     SALE_ALREADY_ARMED(HttpStatus.CONFLICT, "Sale already armed"),
     STOCK_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Stock unavailable");
 
