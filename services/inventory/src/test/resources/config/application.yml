@@ -11,3 +11,5 @@ flashsale:
     admission-token-key: fake-test-admission-token-key-do-not-use
     # Off in practice, so that it does not interfere. Tests of the sweeper set their own interval.
     sweep-interval: 1h
+    # Same reason as the Redis timeouts above.
+    redis-call-wait: 10s

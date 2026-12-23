@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
@@ -17,7 +16,7 @@ import org.springframework.stereotype.Component;
 class RedisAdmissions implements Admissions {
 
     @SuppressWarnings("rawtypes")
-    private static final RedisScript<List> ADMIT = RedisScript.of(new ClassPathResource("lua/admit.lua"), List.class);
+    private static final RedisScript<List> ADMIT = RedisScripts.load("admit.lua", List.class);
 
     private final RedisScripts scripts;
 

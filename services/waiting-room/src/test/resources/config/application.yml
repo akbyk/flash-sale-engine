@@ -14,3 +14,5 @@ flashsale:
     # Nothing listens there. Tests that need inventory use their own stand-in.
     inventory-url: http://localhost:1
     inventory-timeout: 10s
+    # Same reason as the Redis timeouts above.
+    redis-call-wait: 10s

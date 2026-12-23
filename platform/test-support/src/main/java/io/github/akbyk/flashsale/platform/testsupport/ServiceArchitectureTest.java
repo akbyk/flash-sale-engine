@@ -45,6 +45,11 @@ public abstract class ServiceArchitectureTest {
     }
 
     @Test
+    void scriptsAreLoadedOnce() {
+        rules.scriptsAreLoadedOnce().check(classes);
+    }
+
+    @Test
     void onlyPersistenceAdaptersUseSql() {
         rules.onlyPersistenceAdaptersUseSql().check(classes);
     }
