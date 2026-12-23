@@ -75,7 +75,9 @@ class AdmitBuyersIT {
                 defaults.inventoryTimeout(),
                 defaults.streamInterval(),
                 defaults.streamHeartbeat(),
-                defaults.streamDuration());
+                defaults.streamDuration(),
+                defaults.maxRedisCalls(),
+                defaults.redisCallWait());
     }
 
     @BeforeEach

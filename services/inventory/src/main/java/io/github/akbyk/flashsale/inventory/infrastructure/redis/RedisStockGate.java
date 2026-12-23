@@ -17,34 +17,29 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 @Component
 class RedisStockGate implements StockGate {
 
-    private static final RedisScript<String> ARM = RedisScript.of(new ClassPathResource("lua/arm.lua"), String.class);
+    private static final RedisScript<String> ARM = RedisScripts.load("arm.lua", String.class);
 
     @SuppressWarnings("rawtypes")
-    private static final RedisScript<List> RESERVE =
-            RedisScript.of(new ClassPathResource("lua/reserve.lua"), List.class);
+    private static final RedisScript<List> RESERVE = RedisScripts.load("reserve.lua", List.class);
 
     @SuppressWarnings("rawtypes")
-    private static final RedisScript<List> CHECKOUT =
-            RedisScript.of(new ClassPathResource("lua/checkout.lua"), List.class);
+    private static final RedisScript<List> CHECKOUT = RedisScripts.load("checkout.lua", List.class);
 
-    private static final RedisScript<String> COMMIT =
-            RedisScript.of(new ClassPathResource("lua/commit.lua"), String.class);
+    private static final RedisScript<String> COMMIT = RedisScripts.load("commit.lua", String.class);
 
-    private static final RedisScript<String> RELEASE =
-            RedisScript.of(new ClassPathResource("lua/release.lua"), String.class);
+    private static final RedisScript<String> RELEASE = RedisScripts.load("release.lua", String.class);
 
     @SuppressWarnings("rawtypes")
-    private static final RedisScript<List> STOCK = RedisScript.of(new ClassPathResource("lua/stock.lua"), List.class);
+    private static final RedisScript<List> STOCK = RedisScripts.load("stock.lua", List.class);
 
     @SuppressWarnings("rawtypes")
-    private static final RedisScript<List> SWEEP = RedisScript.of(new ClassPathResource("lua/sweep.lua"), List.class);
+    private static final RedisScript<List> SWEEP = RedisScripts.load("sweep.lua", List.class);
 
     private final RedisScripts scripts;
 

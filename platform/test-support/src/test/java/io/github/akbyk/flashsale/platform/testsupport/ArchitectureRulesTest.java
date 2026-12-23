@@ -43,6 +43,11 @@ class ArchitectureRulesTest {
     }
 
     @Test
+    void scriptsAreLoadedOnce() {
+        assertThat(offenders(rules.scriptsAreLoadedOnce())).containsExactly("BadScriptFromFile");
+    }
+
+    @Test
     void onlyPersistenceAdaptersUseSql() {
         assertThat(offenders(rules.onlyPersistenceAdaptersUseSql())).containsExactly("BadUsesSql");
     }

@@ -9,7 +9,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
@@ -20,12 +19,12 @@ class RedisWaitingLine implements WaitingLine {
     private static final String CLOSED = "CLOSED";
 
     @SuppressWarnings("rawtypes")
-    private static final RedisScript<List> JOIN = RedisScript.of(new ClassPathResource("lua/join.lua"), List.class);
+    private static final RedisScript<List> JOIN = RedisScripts.load("join.lua", List.class);
 
     @SuppressWarnings("rawtypes")
-    private static final RedisScript<List> STATUS = RedisScript.of(new ClassPathResource("lua/status.lua"), List.class);
+    private static final RedisScript<List> STATUS = RedisScripts.load("status.lua", List.class);
 
-    private static final RedisScript<Long> LEAVE = RedisScript.of(new ClassPathResource("lua/leave.lua"), Long.class);
+    private static final RedisScript<Long> LEAVE = RedisScripts.load("leave.lua", Long.class);
 
     private final RedisScripts scripts;
 

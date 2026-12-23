@@ -5,14 +5,13 @@ import io.github.akbyk.flashsale.waitingroom.application.AdmissionLease;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 @Component
 class RedisAdmissionLease implements AdmissionLease {
 
-    private static final RedisScript<Long> LEASE = RedisScript.of(new ClassPathResource("lua/lease.lua"), Long.class);
+    private static final RedisScript<Long> LEASE = RedisScripts.load("lease.lua", Long.class);
 
     private final RedisScripts scripts;
     private final String ownerId;

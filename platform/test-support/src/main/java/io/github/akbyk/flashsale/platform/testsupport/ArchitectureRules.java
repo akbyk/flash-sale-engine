@@ -54,6 +54,24 @@ record ArchitectureRules(String root) {
                 .allowEmptyShould(true);
     }
 
+    /** The parameter types are given as names, because not every service has Spring's Redis library. */
+    ArchRule scriptsAreLoadedOnce() {
+        return noClasses()
+                .should()
+                .callMethod(
+                        "org.springframework.data.redis.core.script.RedisScript",
+                        "of",
+                        "org.springframework.core.io.Resource")
+                .orShould()
+                .callMethod(
+                        "org.springframework.data.redis.core.script.RedisScript",
+                        "of",
+                        "org.springframework.core.io.Resource",
+                        "java.lang.Class")
+                .because("such a script checks its file under a lock on every call, and all requests queue up there")
+                .allowEmptyShould(true);
+    }
+
     ArchRule onlyPersistenceAdaptersUseSql() {
         return noClasses()
                 .that()

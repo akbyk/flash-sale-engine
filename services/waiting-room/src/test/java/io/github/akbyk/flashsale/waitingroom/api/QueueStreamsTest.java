@@ -82,7 +82,9 @@ class QueueStreamsTest {
                 Duration.ofMillis(200),
                 interval,
                 Duration.ofSeconds(15),
-                duration);
+                duration,
+                32,
+                Duration.ofSeconds(1));
         var tokens = new AdmissionTokens(properties.admissionTokenKey().getBytes());
         streams = new QueueStreams(queue, new QueueResponses(tokens, properties), Clock.systemUTC(), properties);
         return streams.open(UUID.randomUUID(), UUID.randomUUID(), WAITING);

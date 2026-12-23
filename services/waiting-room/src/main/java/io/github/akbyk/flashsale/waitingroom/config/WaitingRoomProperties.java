@@ -26,6 +26,9 @@ import org.springframework.validation.annotation.Validated;
  * @param streamHeartbeat how long a stream may be silent before it sends a sign of life
  * @param streamDuration when a stream ends, so a forgotten browser tab does not stay forever. A browser that is still
  *     there connects again by itself.
+ * @param maxRedisCalls how many calls to Redis may run at the same time. Without a limit, a sudden crowd shares the
+ *     processor among so many calls that they all time out together.
+ * @param redisCallWait how long a call waits for its turn before the buyer is told to try again
  */
 @Validated
 @ConfigurationProperties("flashsale.waiting-room")
@@ -42,7 +45,9 @@ public record WaitingRoomProperties(
         @DefaultValue("200ms") @DurationMin(millis = 1) Duration inventoryTimeout,
         @DefaultValue("1s") @DurationMin(millis = 10) Duration streamInterval,
         @DefaultValue("15s") @DurationMin(millis = 10) Duration streamHeartbeat,
-        @DefaultValue("10m") @DurationMin(millis = 10) Duration streamDuration) {
+        @DefaultValue("10m") @DurationMin(millis = 10) Duration streamDuration,
+        @DefaultValue("32") @Positive int maxRedisCalls,
+        @DefaultValue("1s") @DurationMin(millis = 1) Duration redisCallWait) {
 
     /** Two rounds' worth, so one late round does not slow the line down. At least one, or a slow pace would never start. */
     public int maxBuyersPerRound() {
@@ -56,6 +61,6 @@ public record WaitingRoomProperties(
                 + ", admissionInterval=" + admissionInterval + ", admissionDuration=" + admissionDuration
                 + ", inventoryUrl=" + inventoryUrl + ", inventoryTimeout=" + inventoryTimeout
                 + ", streamInterval=" + streamInterval + ", streamHeartbeat=" + streamHeartbeat + ", streamDuration="
-                + streamDuration + "]";
+                + streamDuration + ", maxRedisCalls=" + maxRedisCalls + ", redisCallWait=" + redisCallWait + "]";
     }
 }

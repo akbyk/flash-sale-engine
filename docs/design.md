@@ -1118,7 +1118,8 @@ Redis can disagree with Postgres in three known ways. None can cause oversell, b
 
 ### 9.6 Concurrency inside the JVM
 
-- **Virtual threads move the bottleneck to pools.** With virtual threads, 5,000 concurrent requests cost little memory, but they still share a Hikari pool (default size 10, we use 20) and a Lettuce connection. Without limits, thousands of virtual threads queue on the pool and time out together. Each service therefore puts a **semaphore bulkhead** in front of database and PSP calls, sized just above the pool, and fails fast with `503` plus `Retry-After` when it is full. This is the most important virtual-thread lesson in the project.
+- **Virtual threads move the bottleneck to pools.** With virtual threads, 5,000 concurrent requests cost little memory, but they still share a Hikari pool (default size 10, we use 20) and a Lettuce connection. Without limits, thousands of virtual threads queue on the pool and time out together. Each service therefore puts a **semaphore bulkhead** in front of database and PSP calls, sized just above the pool, and fails fast with `503` plus `Retry-After` when it is full. This is the most important virtual-thread lesson in the project. Calls to Redis are limited too, although they share one connection: with hundreds of them at once, each gets so little processor time that all of them pass the 200 ms timeout together.
+- **Loading a class holds the carrier thread.** A virtual thread that waits for a lock while it loads a class cannot make room for others. The server has two processors, so two such threads stop everything. This happened: Spring checked the Lua files for changes on every call and held the lock of the jar file while doing so, and right after a start the waiting room stopped forever. Lua scripts are therefore read once (`RedisScripts.load`), and an ArchUnit rule forbids the other way.
 - **No shared mutable state in singletons.** Services are stateless; all shared state is in Redis or Postgres.
 - **Locks.** Java 25 no longer pins a virtual thread to its carrier inside `synchronized` (JEP 491, delivered in Java 24), so `synchronized` is acceptable, but we prefer no locks at all in request paths. Leader election uses Redis locks with short leases, not JVM locks.
 - **Clocks.** All expiry times are computed by the service in UTC milliseconds from an injectable `Clock`, so tests can control time. Redis `TIME` is not used inside scripts to keep them deterministic and testable.
@@ -1155,7 +1156,7 @@ Redis can disagree with Postgres in three known ways. None can cause oversell, b
 | Client | TimeLimiter | Retry | CircuitBreaker | Bulkhead |
 |---|---|---|---|---|
 | orders → inventory checkout | 300 ms | none (client retries with same key) | 50% over 50 calls, open 5 s | 100 |
-| any service → Redis | 200 ms (Lettuce command timeout); commands are rejected, not queued, while disconnected | none in request path | 50% over 100 calls, open 3 s | — |
+| any service → Redis | 200 ms (Lettuce command timeout); commands are rejected, not queued, while disconnected | none in request path | 50% over 100 calls, open 3 s | 32 per service instance, waiting up to 1 s for a turn |
 | payment → fake-psp | 2 s | 3 attempts, 200 → 800 ms with jitter | 50% over 20 calls, open 10 s | 50 |
 | waiting-room → inventory stock (Phase 1) | 200 ms | None; the next round asks again after 100 ms | 50% over 20 calls | — |
 
@@ -1374,6 +1375,7 @@ The rules live in `platform/test-support` (`ArchitectureRules`), and every servi
 - `..api..` (controllers) does not depend on `..infrastructure..` directly; it goes through `..application..`.
 - No class uses field injection (`@Autowired` on fields).
 - Only `..infrastructure.redis..` classes use `RedisTemplate`/Lettuce; only `..infrastructure.persistence..` uses `JdbcClient`.
+- No class loads a Lua script with `RedisScript.of(Resource)`, see §9.6.
 - Only `io.github.akbyk.flashsale.salecontrol.naive..` touches the `sandbox` schema, and nothing outside sale-control depends on it.
 - Event classes live only in `platform/events`.
 - No service uses classes of another service.
