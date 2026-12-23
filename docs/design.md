@@ -337,8 +337,8 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 | Method and path | Purpose | Responses |
 |---|---|---|
 | `POST /api/v1/sales/{saleId}/reservations` | Reserve one unit. Headers: `Admission-Token`, `Idempotency-Key` (1 to 64 letters, digits, `-` or `_`, because it becomes part of a Redis key), and `X-Buyer-Id` from the gateway, which must match the token. | `201 {reservationId, expiresAt}`; `403 NOT_ADMITTED`; `409 ALL_UNITS_HELD`; `409 SOLD_OUT`; `409 ALREADY_RESERVED` (returns the existing reservation id); `503 STOCK_UNAVAILABLE` |
-| `DELETE /api/v1/sales/{saleId}/reservations/{reservationId}` | Give the hold back early. | `204`; `404` |
-| `GET /api/v1/sales/{saleId}/stock` | Remaining and total stock. Cached for 200 ms. | `200 {remaining, held, committed, total, soldOut}` |
+| `DELETE /api/v1/sales/{saleId}/reservations/{reservationId}` | Give the hold back before the checkout. The buyer comes from `X-Buyer-Id`. Another buyer's reservation looks like an unknown one. | `204`, also when repeated; `404 RESERVATION_NOT_FOUND`; `409 CHECKOUT_STARTED` |
+| `GET /api/v1/sales/{saleId}/stock` | All counters, read in one step by `stock.lua`. Not cached: it is one fast Redis call. | `200 {remaining, held, committed, total, soldOut}`; `404 SALE_NOT_FOUND` |
 
 **Internal API.**
 
@@ -359,7 +359,7 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 | `reserve.lua` | stock, buyer-hold index, hold hash, expiry zset, idem key, jti, committed, total | If the idempotency key exists, return its stored result (this comes first, so a retry works even though the token is already burned). If the buyer already holds a unit, return `ALREADY_RESERVED` (before the token check, so a buyer who lost the idempotency key in a page refresh still learns which unit is theirs). If the token is burned or expired, return `NOT_ADMITTED`. If `stock ≤ 0`, return `SOLD_OUT` when `committed ≥ total`, else `ALL_UNITS_HELD`. Otherwise burn the `jti`, `DECR stock`, write the hold hash (`state=HELD`, `buyerId`, `expiresAt`), index it by buyer, add it to the expiry zset, store the idempotency result. |
 | `checkout.lua` | hold hash, expiry zset | If the hold is `HELD`, belongs to the buyer and has not expired: set `CHECKING_OUT`, set the new `expiresAt`, update the zset score. If it is already `CHECKING_OUT` for the same buyer and has not expired: return success with the existing `expiresAt`, without extending it, so a retry after a timeout works but cannot hold a unit forever. |
 | `commit.lua` | hold hash, expiry zset, committed counter, stock, drift, buyer-hold index | If the hold is `HELD` or `CHECKING_OUT`: set `COMMITTED`, remove from zset, `INCR committed`. If it was already `RELEASED` (late confirmation): set `COMMITTED`, `INCR committed`, take the unit back with `DECR stock` if `stock > 0`, else `INCR drift`, and put the hold back into the buyer index unless the buyer has a newer hold. If it is already `COMMITTED`: do nothing. |
-| `release.lua` | hold hash, expiry zset, stock, buyer-hold index, drift | If the hold is `HELD` or `CHECKING_OUT`: set `RELEASED`, remove from zset and buyer index, then `DECR drift` if `drift > 0` (this unit was already sold to a late confirmation), else `INCR stock`. Any other state: do nothing. Returns whether stock changed. |
+| `release.lua` | hold hash, expiry zset, stock, buyer-hold index, drift | If the hold is `HELD` or `CHECKING_OUT`: set `RELEASED`, remove from zset and buyer index, then `DECR drift` if `drift > 0` (this unit was already sold to a late confirmation), else `INCR stock`. Any other state: do nothing. When the buyer asks for it, only a `HELD` unit of their own is released: during a payment it could otherwise be sold to someone else. Returns what happened. |
 | `sweep.lua` | expiry zset, stock, holds, drift | Takes up to 200 members with score ≤ now, runs the release logic on each, returns the released ids. |
 
 **Expiry sweeper.** Runs every 500 ms under a Redis leader lock. Calls `sweep.lua` until it returns fewer than 200 ids. Publishes `HoldExpired` for each released hold (Phase 2). We do **not** rely on Redis key TTLs or keyspace notifications for expiry, because notifications are fire-and-forget and can be missed (ADR-004).
@@ -514,6 +514,7 @@ General errors come from `platform/web`. Business codes are defined by the servi
 | `ALREADY_ORDERED` | 409 | Buyer already has an order in this sale. |
 | `HOLD_EXPIRED` | 409 | The hold ran out before checkout. |
 | `HOLD_NOT_OWNED` | 403 | The reservation belongs to another buyer. |
+| `CHECKOUT_STARTED` | 409 | The unit is being paid for or sold, so the buyer cannot give it back. |
 | `RESERVATION_NOT_FOUND` | 404 | No such reservation in this sale. |
 | `IDEMPOTENCY_KEY_REUSED` | 422 | Same buyer and key sent with a different request body. |
 | `RATE_LIMITED` | 429 | Too many requests; `Retry-After` header set. |

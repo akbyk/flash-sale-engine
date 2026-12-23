@@ -1,6 +1,7 @@
 package io.github.akbyk.flashsale.inventory.api;
 
 import io.github.akbyk.flashsale.inventory.api.dto.ReservationResponse;
+import io.github.akbyk.flashsale.inventory.application.ReleaseHoldService;
 import io.github.akbyk.flashsale.inventory.application.ReserveUnitService;
 import io.github.akbyk.flashsale.inventory.domain.ReservationResult.AllUnitsHeld;
 import io.github.akbyk.flashsale.inventory.domain.ReservationResult.AlreadyReserved;
@@ -16,6 +17,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -29,9 +31,11 @@ class ReservationController {
     private static final String RETRY_AFTER_SECONDS = "1";
 
     private final ReserveUnitService reserveUnit;
+    private final ReleaseHoldService releaseHold;
 
-    ReservationController(ReserveUnitService reserveUnit) {
+    ReservationController(ReserveUnitService reserveUnit, ReleaseHoldService releaseHold) {
         this.reserveUnit = reserveUnit;
+        this.releaseHold = releaseHold;
     }
 
     /**
@@ -63,6 +67,25 @@ class ReservationController {
                         .build();
             case SoldOut() ->
                 ResponseEntity.of(Problems.of(InventoryErrorCode.SOLD_OUT, "Every unit of this sale is sold."))
+                        .build();
+        };
+    }
+
+    @DeleteMapping("/{reservationId}")
+    ResponseEntity<?> giveBack(
+            @PathVariable UUID saleId,
+            @PathVariable UUID reservationId,
+            @RequestHeader(RequestHeaders.BUYER_ID) UUID buyerId) {
+        return switch (releaseHold.giveBack(saleId, reservationId, buyerId)) {
+            case RELEASED, ALREADY_RELEASED -> ResponseEntity.noContent().build();
+            case CHECKOUT_STARTED ->
+                ResponseEntity.of(Problems.of(
+                                InventoryErrorCode.CHECKOUT_STARTED,
+                                "The unit is already being paid for and cannot be given back."))
+                        .build();
+            case NOT_FOUND ->
+                ResponseEntity.of(Problems.of(
+                                InventoryErrorCode.RESERVATION_NOT_FOUND, "You have no such reservation in this sale."))
                         .build();
         };
     }

@@ -160,6 +160,55 @@ class ReservationIT {
         assertStock(5);
     }
 
+    @Test
+    void aReturnedUnitIsBackInStockAndTheBuyerMayReserveAgain() {
+        reserve(buyerId, token(), "key");
+        String reservationId = redis.opsForValue().get(keyPrefix + "buyer:" + buyerId);
+        assertStockLevel(4, 1);
+
+        assertThat(giveBack(buyerId, reservationId)).hasStatus(HttpStatus.NO_CONTENT);
+        assertThat(giveBack(buyerId, reservationId)).hasStatus(HttpStatus.NO_CONTENT);
+
+        assertStockLevel(5, 0);
+        assertThat(reserve(buyerId, token(), "other-key")).hasStatus(HttpStatus.CREATED);
+    }
+
+    @Test
+    void cannotReturnAUnitDuringTheCheckoutOrOfAnotherBuyer() {
+        reserve(buyerId, token(), "key");
+        String reservationId = redis.opsForValue().get(keyPrefix + "buyer:" + buyerId);
+
+        assertProblem(giveBack(UUID.randomUUID(), reservationId), HttpStatus.NOT_FOUND, "RESERVATION_NOT_FOUND");
+        redis.opsForHash().put(keyPrefix + "hold:" + reservationId, "state", "CHECKING_OUT");
+        assertProblem(giveBack(buyerId, reservationId), HttpStatus.CONFLICT, "CHECKOUT_STARTED");
+
+        assertStockLevel(4, 1);
+    }
+
+    @Test
+    void stockOfAnUnknownSaleIsNotFound() {
+        assertProblem(
+                mvc.get().uri("/api/v1/sales/{saleId}/stock", UUID.randomUUID()).exchange(),
+                HttpStatus.NOT_FOUND,
+                "SALE_NOT_FOUND");
+    }
+
+    private void assertStockLevel(int remaining, int held) {
+        assertThat(mvc.get().uri("/api/v1/sales/{saleId}/stock", saleId))
+                .hasStatusOk()
+                .bodyJson()
+                .isStrictlyEqualTo("""
+                        {"remaining": %d, "held": %d, "committed": 0, "total": 5, "soldOut": false}
+                        """.formatted(remaining, held));
+    }
+
+    private MvcTestResult giveBack(UUID buyer, String reservationId) {
+        return mvc.delete()
+                .uri(path() + "/" + reservationId)
+                .header("X-Buyer-Id", buyer)
+                .exchange();
+    }
+
     private MvcTestResult reserve(UUID buyer, String token, String idempotencyKey) {
         var request = mvc.post().uri(path()).header("X-Buyer-Id", buyer).header("Idempotency-Key", idempotencyKey);
         return (token == null ? request : request.header("Admission-Token", token)).exchange();
