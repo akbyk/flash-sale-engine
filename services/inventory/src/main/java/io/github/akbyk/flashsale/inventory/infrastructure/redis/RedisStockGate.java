@@ -1,9 +1,11 @@
 package io.github.akbyk.flashsale.inventory.infrastructure.redis;
 
 import io.github.akbyk.flashsale.inventory.application.ArmResult;
+import io.github.akbyk.flashsale.inventory.application.CommitResult;
 import io.github.akbyk.flashsale.inventory.application.ReservationAttempt;
 import io.github.akbyk.flashsale.inventory.application.StockGate;
 import io.github.akbyk.flashsale.inventory.application.StockUnavailableException;
+import io.github.akbyk.flashsale.inventory.domain.CheckoutResult;
 import io.github.akbyk.flashsale.inventory.domain.ReservationResult;
 import java.time.Instant;
 import java.util.List;
@@ -22,6 +24,13 @@ class RedisStockGate implements StockGate {
     @SuppressWarnings("rawtypes")
     private static final RedisScript<List> RESERVE =
             RedisScript.of(new ClassPathResource("lua/reserve.lua"), List.class);
+
+    @SuppressWarnings("rawtypes")
+    private static final RedisScript<List> CHECKOUT =
+            RedisScript.of(new ClassPathResource("lua/checkout.lua"), List.class);
+
+    private static final RedisScript<String> COMMIT =
+            RedisScript.of(new ClassPathResource("lua/commit.lua"), String.class);
 
     private final StringRedisTemplate redis;
 
@@ -72,6 +81,37 @@ class RedisStockGate implements StockGate {
         };
     }
 
+    @Override
+    @SuppressWarnings("unchecked")
+    public CheckoutResult checkOut(UUID saleId, UUID reservationId, UUID buyerId, Instant now, Instant newExpiresAt) {
+        List<String> answer = execute(
+                CHECKOUT,
+                List.of(key(saleId, "hold:" + reservationId), key(saleId, "expiry")),
+                reservationId.toString(),
+                buyerId.toString(),
+                millis(now),
+                millis(newExpiresAt));
+        return switch (answer.getFirst()) {
+            case "CHECKING_OUT" -> new CheckoutResult.CheckingOut(instant(answer.get(1)));
+            case "EXPIRED" -> new CheckoutResult.HoldExpired();
+            case "NOT_OWNED" -> new CheckoutResult.NotOwned();
+            case "NOT_FOUND" -> new CheckoutResult.NotFound();
+            default -> throw new IllegalStateException("Unknown answer from checkout.lua: " + answer);
+        };
+    }
+
+    @Override
+    public CommitResult commit(UUID saleId, UUID reservationId) {
+        List<String> keys = List.of(
+                key(saleId, "hold:" + reservationId),
+                key(saleId, "expiry"),
+                key(saleId, "committed"),
+                key(saleId, "stock"),
+                key(saleId, "drift"),
+                key(saleId, "buyer:"));
+        return CommitResult.valueOf(execute(COMMIT, keys, reservationId.toString()));
+    }
+
     /** Fails closed: without a clear answer from Redis, nothing counts as reserved. */
     private <T> T execute(RedisScript<T> script, List<String> keys, String... args) {
         try {
@@ -82,8 +122,11 @@ class RedisStockGate implements StockGate {
     }
 
     private static ReservationResult held(String reservationId, String expiresAtMillis) {
-        return new ReservationResult.Held(
-                UUID.fromString(reservationId), Instant.ofEpochMilli(Long.parseLong(expiresAtMillis)));
+        return new ReservationResult.Held(UUID.fromString(reservationId), instant(expiresAtMillis));
+    }
+
+    private static Instant instant(String millis) {
+        return Instant.ofEpochMilli(Long.parseLong(millis));
     }
 
     private static String millis(Instant instant) {
