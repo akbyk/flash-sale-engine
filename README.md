@@ -35,7 +35,7 @@ To start one service (JDK 25 must be the `java` on your path, and inventory need
 
 ```bash
 ./mvnw -pl services/inventory -am package -DskipTests
-java -jar services/inventory/target/inventory-0.1.0-SNAPSHOT.jar
+java -jar services/inventory/target/inventory-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
 curl localhost:8082/actuator/health/readiness
 ```
 

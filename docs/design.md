@@ -336,7 +336,7 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 
 | Method and path | Purpose | Responses |
 |---|---|---|
-| `POST /api/v1/sales/{saleId}/reservations` | Reserve one unit. Headers: `Admission-Token`, `Idempotency-Key`. | `201 {reservationId, expiresAt}`; `403 NOT_ADMITTED`; `409 ALL_UNITS_HELD`; `409 SOLD_OUT`; `409 ALREADY_RESERVED` (returns the existing reservation id); `503 STOCK_UNAVAILABLE` |
+| `POST /api/v1/sales/{saleId}/reservations` | Reserve one unit. Headers: `Admission-Token`, `Idempotency-Key` (1 to 64 letters, digits, `-` or `_`, because it becomes part of a Redis key), and `X-Buyer-Id` from the gateway, which must match the token. | `201 {reservationId, expiresAt}`; `403 NOT_ADMITTED`; `409 ALL_UNITS_HELD`; `409 SOLD_OUT`; `409 ALREADY_RESERVED` (returns the existing reservation id); `503 STOCK_UNAVAILABLE` |
 | `DELETE /api/v1/sales/{saleId}/reservations/{reservationId}` | Give the hold back early. | `204`; `404` |
 | `GET /api/v1/sales/{saleId}/stock` | Remaining and total stock. Cached for 200 ms. | `200 {remaining, held, committed, total, soldOut}` |
 
@@ -1454,7 +1454,7 @@ Branch protection on `main`: pull request required, `ci.yml` must pass, linear h
 |---|---|---|
 | Postgres password per service | orders, payment, sale-control | SOPS-encrypted `deploy/secrets/values-oci.enc.yaml` (age key in a GitHub Actions secret) |
 | Buyer cookie HMAC key | gateway | same |
-| Admission token HMAC key | waiting-room, inventory | same |
+| Admission token HMAC key (at least 32 bytes; a service without its key does not start) | waiting-room, inventory | same |
 | Simulator key | gateway, load-simulator | same |
 | Load-test key | gateway, k6 | same; for k6, an environment variable |
 | Admin password (bcrypt hash) | sale-control | same |
@@ -1519,7 +1519,7 @@ Goal: a buyer can queue, reserve and buy, and 2,000 concurrent buyers never over
 | P1-1 | `platform/security`: HMAC token and cookie signer and verifier, with tests (expiry, tampering, skew) |
 | P1-2 | inventory: `arm` endpoint and `reserve.lua` with a test for every branch |
 | P1-3 | inventory: reservation API with token check, jti burn, idempotency and problem details; concurrency tests 1–3 (§14.2) |
-| P1-4 | inventory: `checkout.lua`, `release.lua`, `commit.lua`, `sweep.lua`, sweeper with leader lock; concurrency test 5 |
+| P1-4 | inventory: `checkout.lua`, `release.lua`, `commit.lua`, `sweep.lua`, sweeper with leader lock; `GET …/stock`; concurrency test 5 |
 | P1-5 | orders: Flyway schema, `sale_capacity` backstop, checkout with idempotency, synchronous commit to inventory; concurrency test 4 |
 | P1-6 | waiting-room: join, position, leave (`join.lua`) |
 | P1-7 | waiting-room: admission loop with leader lock, token issuing, SSE stream |
