@@ -273,7 +273,7 @@ Common to all services:
 
 **Key behaviour.**
 
-- **Buyer identity.** If a request has no valid `fs_buyer` cookie, the gateway creates a `buyerId` (UUIDv7), signs it with HMAC-SHA256 and sets it as an `HttpOnly; Secure; SameSite=Lax` cookie. It forwards the verified id downstream as `X-Buyer-Id`. Any `X-Buyer-Id` header arriving from outside is removed first.
+- **Buyer identity.** If a request has no valid `fs_buyer` cookie, the gateway creates a `buyerId` (UUIDv7), signs it with HMAC-SHA256 and sets it as an `HttpOnly; Secure; SameSite=Lax` cookie with the value `<buyerId>.<signature>`, where the signature is `base64url(hmac("buyer-cookie:" + buyerId))`. It forwards the verified id downstream as `X-Buyer-Id`. Any `X-Buyer-Id` header arriving from outside is removed first.
 - **Simulated buyers.** The load simulator sends `X-Sim-Buyer: <buyerId>` and `X-Sim-Key: <secret>`. Only requests from inside the cluster with the right key may use this; the gateway then forwards the simulated id as `X-Buyer-Id` and applies the simulator's own bucket (§11).
 - **Load-test access.** k6 runs from one address, so the per-IP limit would block it. When `flashsale.gateway.load-test.enabled` is true (default **false**), a request with a valid `X-Load-Test-Key` uses a separate load-test bucket instead of the per-IP bucket. Nothing else changes: the buyer cookie, per-buyer limit, queue, token and stock checks all still apply. It is switched on by configuration for a test window and off again afterwards.
 - **Routing table.**
@@ -316,10 +316,13 @@ When no unit is free, `k` is 0: admission pauses and the loop broadcasts `all-he
 **Admission token.** A compact HMAC-SHA256 token (not a full JWT library, to keep it small and explainable):
 
 ```
-base64url(saleId | buyerId | jti | expiresAtEpochSeconds) + "." + base64url(hmac)
+payload = base64url(saleId | buyerId | jti | expiresAtEpochSeconds)
+token   = payload + "." + base64url(hmac("admission-token:" + payload))
 ```
 
-Inventory verifies the signature with the shared secret in Java. `reserve.lua` then checks expiry and burns the `jti` (`fs:inv:{saleId}:jti:{jti}`, `EX 120`) in the same atomic step that creates the hold, so a token yields at most one hold. A token is not burned when no unit is free, so the buyer can try again while it is valid.
+The purpose in front of the payload is part of the signature, so a signed buyer cookie can never pass as a token, even if both keys were set to the same value by mistake. Keys have at least 32 bytes. Both formats are implemented in `platform/security`.
+
+Inventory verifies the signature with the shared secret in Java, but does not reject an expired token there: a retry may arrive after the expiry and must still get its first answer. `reserve.lua` therefore looks for that answer first, then checks expiry and burns the `jti` (`fs:inv:{saleId}:jti:{jti}`, `EX 120`) in the same atomic step that creates the hold, so a token yields at most one hold. A token is not burned when no unit is free, so the buyer can try again while it is valid.
 
 **Estimated wait.** `position / max(observedAdmissionRate, 1)` seconds, using a 5 s moving average of admissions.
 
