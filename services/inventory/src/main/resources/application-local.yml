@@ -1,0 +1,4 @@
+flashsale:
+  inventory:
+    # Fake. Real keys come from the environment (FLASHSALE_INVENTORY_ADMISSION_TOKEN_KEY).
+    admission-token-key: fake-local-admission-token-key-do-not-use

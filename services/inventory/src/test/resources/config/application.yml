@@ -1,0 +1,4 @@
+# Added to the main application.yml in every test.
+flashsale:
+  inventory:
+    admission-token-key: fake-test-admission-token-key-do-not-use
