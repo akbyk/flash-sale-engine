@@ -13,7 +13,8 @@ enum OrdersErrorCode implements ErrorCode {
     ALREADY_ORDERED(HttpStatus.CONFLICT, "Already ordered"),
     IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_CONTENT, "Idempotency key reused"),
     SALE_ALREADY_ARMED(HttpStatus.CONFLICT, "Sale already armed"),
-    STOCK_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Stock unavailable");
+    STOCK_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Stock unavailable"),
+    ORDERS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Orders unavailable");
 
     private final HttpStatus status;
     private final String title;

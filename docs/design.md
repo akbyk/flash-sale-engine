@@ -379,7 +379,7 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 
 | Method and path | Purpose | Responses |
 |---|---|---|
-| `POST /api/v1/orders` | Check out. Header `Idempotency-Key`. Body `{saleId, reservationId}`. | `202 {orderId, status: PENDING_PAYMENT}`; `409 HOLD_EXPIRED`; `403 HOLD_NOT_OWNED`; `404 RESERVATION_NOT_FOUND`; `404 SALE_NOT_FOUND`; `409 SOLD_OUT` (backstop refused); `409 ALREADY_ORDERED`; `422` validation or `IDEMPOTENCY_KEY_REUSED`; `503 STOCK_UNAVAILABLE` |
+| `POST /api/v1/orders` | Check out. Header `Idempotency-Key`. Body `{saleId, reservationId}`. | `202 {orderId, status: PENDING_PAYMENT}`; `409 HOLD_EXPIRED`; `403 HOLD_NOT_OWNED`; `404 RESERVATION_NOT_FOUND`; `404 SALE_NOT_FOUND`; `409 SOLD_OUT` (backstop refused); `409 ALREADY_ORDERED`; `422` validation or `IDEMPOTENCY_KEY_REUSED`; `503 STOCK_UNAVAILABLE` or `ORDERS_UNAVAILABLE` |
 | `GET /api/v1/orders/{orderId}` | Order status for the buyer who owns it. | `200 {orderId, status, failureReason?}`; `404 ORDER_NOT_FOUND`, also for another buyer's order |
 
 **Internal API.**
@@ -523,6 +523,7 @@ General errors come from `platform/web`. Business codes are defined by the servi
 | `RUN_IN_PROGRESS` | 409 | A demo run is already going. |
 | `COOLDOWN` | 429 | Demo resting between runs; `Retry-After` set. |
 | `STOCK_UNAVAILABLE` | 503 | Redis or inventory unreachable, too slow or circuit open. Fail closed: the unit may have been reserved, but the buyer is not told so. Repeating the request with the same `Idempotency-Key` gives the real answer. `Retry-After` set. |
+| `ORDERS_UNAVAILABLE` | 503 | Postgres unreachable, too slow or overloaded. The order may exist. Repeating the request with the same `Idempotency-Key` gives the real answer. `Retry-After` set. |
 
 ### 6.10 Events
 
@@ -1102,7 +1103,7 @@ Redis can disagree with Postgres in three known ways. None can cause oversell, b
 |---|---|---|---|---|
 | FM1 | **Redis down** | Lettuce errors, Resilience4j circuit breaker on Redis calls opens | Queue join and reserve answer `503 STOCK_UNAVAILABLE` (fail closed). Checkout of existing holds also fails (cannot verify the hold). Dashboard shows red. Readiness probe of waiting-room and inventory turns `DOWN` so k3s stops routing to them. | Safe: nothing is sold without the gate. |
 | FM2 | **Redis restarts and loses ≤ 1 s** | Startup check compares `fs:inv:{saleId}:total` presence and runs stock rebuild | Admission paused while rebuilding (§9.5). | Backstop refuses any extra order. |
-| FM3 | **Postgres down** | Hikari timeouts, health check | Checkout answers `503`; reservations still work but holds expire unused. Consumers stop committing offsets, so events are not lost. Outbox relay pauses. | Safe: no order without a committed transaction. |
+| FM3 | **Postgres down** | Hikari and socket timeouts (2 s, 5 s), health check | Checkout answers `503 ORDERS_UNAVAILABLE`; reservations still work but holds expire unused. Consumers stop committing offsets, so events are not lost. Outbox relay pauses. | Safe: no order without a committed transaction. |
 | FM4 | **Redpanda down** | Producer send failures, consumer lag metric | Checkout still works (outbox fills). Payments and confirmations wait. Holds in `CHECKING_OUT` may expire after 5 min; see §7.7. When Redpanda returns, the relay drains the outbox in order. | Safe; worst case some buyers see `SOLD_OUT` at checkout. |
 | FM5 | **Duplicate event** | Inbox primary key conflict | Ignored and acknowledged. | I4 holds. |
 | FM6 | **Poison event** (cannot be parsed or always fails) | Spring Kafka `DefaultErrorHandler` with 5 retries and backoff | Sent to `<topic>.dlt` with the exception in headers; metric `flashsale_dlt_messages_total` alerts. Partition continues. | The stuck order's hold expires and its unit returns. |
