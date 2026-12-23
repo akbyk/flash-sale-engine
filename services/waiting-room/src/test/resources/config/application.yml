@@ -5,3 +5,12 @@ spring:
       # Tests check correctness, not speed, and must also pass on a busy machine.
       connect-timeout: 10s
       timeout: 10s
+
+flashsale:
+  waiting-room:
+    admission-token-key: fake-test-admission-token-key-do-not-use
+    # Off in practice, so that it does not interfere. Tests of the admission loop run their own rounds.
+    admission-interval: 1h
+    # Nothing listens there. Tests that need inventory use their own stand-in.
+    inventory-url: http://localhost:1
+    inventory-timeout: 10s

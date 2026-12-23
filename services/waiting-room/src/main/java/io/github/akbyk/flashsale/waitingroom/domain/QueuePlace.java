@@ -1,9 +1,14 @@
 package io.github.akbyk.flashsale.waitingroom.domain;
 
 import java.time.Duration;
+import java.util.Optional;
 
-/** @param position 1 for the next buyer to be let in */
-public record QueuePlace(long position, long queueLength) {
+/**
+ * @param position 1 for the next buyer to be let in
+ * @param allUnitsHeld the line stands still until a unit comes back
+ * @param measuredRate how many buyers per second were let in lately; empty at the start of a sale
+ */
+public record QueuePlace(long position, long queueLength, boolean allUnitsHeld, Optional<Integer> measuredRate) {
 
     private static final int FRONT = 50;
     private static final int POLLS_PER_SECOND = 150;
@@ -18,7 +23,12 @@ public record QueuePlace(long position, long queueLength) {
                 : Duration.ofSeconds(Math.clamp(Math.ceilDiv(queueLength, POLLS_PER_SECOND), 2, 15));
     }
 
-    public Duration estimatedWait(int admissionsPerSecond) {
-        return Duration.ofSeconds(Math.ceilDiv(position, admissionsPerSecond));
+    /** Empty while all units are held, because nobody knows when one comes back. */
+    public Optional<Duration> estimatedWait(int plannedRate) {
+        if (allUnitsHeld) {
+            return Optional.empty();
+        }
+        int buyersPerSecond = Math.max(1, measuredRate.orElse(plannedRate));
+        return Optional.of(Duration.ofSeconds(Math.ceilDiv(position, buyersPerSecond)));
     }
 }

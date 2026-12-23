@@ -289,27 +289,40 @@ Common to all services:
 
 **Responsibility.** Holds the queue for each live sale, tells buyers their position, admits buyers at a controlled rate and issues admission tokens.
 
-**Owns.** Redis keys `fs:wr:{saleId}:*` (§8.2).
+**Owns.** Redis keys `fs:wr:{saleId}:*` and `fs:wr:sales` (§8.2). Lua scripts in `src/main/resources/lua/`.
 
 **Public API.**
 
 | Method and path | Purpose | Responses |
 |---|---|---|
-| `POST /api/v1/sales/{saleId}/queue` | Join the queue. Idempotent per buyer: joining twice keeps the place. | `202 {status, position, estimatedWaitSeconds, pollAfterSeconds}`; `404 SALE_NOT_FOUND`; `409 SALE_NOT_LIVE`; `409 SOLD_OUT`; `503 QUEUE_UNAVAILABLE` |
-| `GET /api/v1/sales/{saleId}/queue/me` | Poll own status. | `200 {status, allUnitsHeld, position, estimatedWaitSeconds, pollAfterSeconds, admissionToken?, admissionExpiresAt?}` with `status` in `WAITING`, `ADMITTED`, `ADMISSION_EXPIRED`, `SOLD_OUT`, `SALE_ENDED`, `NOT_IN_QUEUE`. The numbers are only there while waiting. |
+| `POST /api/v1/sales/{saleId}/queue` | Join the queue. Idempotent per buyer: joining twice keeps the place, and a buyer who can still use their admission gets it again. | `202` with the body of `GET …/queue/me` while waiting; `200` with the admission; `404 SALE_NOT_FOUND`; `409 SALE_NOT_LIVE`; `409 SOLD_OUT`; `503 QUEUE_UNAVAILABLE` |
+| `GET /api/v1/sales/{saleId}/queue/me` | Poll own status. | `200 {status, allUnitsHeld?, position?, estimatedWaitSeconds?, pollAfterSeconds?, admissionToken?, admissionExpiresAt?}` with `status` in `WAITING`, `ADMITTED`, `ADMISSION_EXPIRED`, `SOLD_OUT`, `SALE_ENDED`, `NOT_IN_QUEUE`. `allUnitsHeld` and the numbers are only there while waiting, the token and its expiry only while admitted. |
 | `GET /api/v1/sales/{saleId}/queue/me/stream` | SSE stream of own status. Events: `position`, `admitted`, `all-held`, `sold-out`, `heartbeat` (every 15 s). | `text/event-stream` |
-| `DELETE /api/v1/sales/{saleId}/queue/me` | Leave the queue. | `204` |
+| `DELETE /api/v1/sales/{saleId}/queue/me` | Leave the queue. A buyer who was already admitted gives up their turn. | `204` |
 
 **Internal API.** `POST /internal/v1/sales/{saleId}/open` and `/close` (both can be repeated; a closed sale never opens again), and `DELETE /internal/v1/sales/{saleId}` to reset (Phase 1, called by sale-control; replaced by `sales.events.v1` in Phase 2). `GET /internal/v1/sales/{saleId}/readiness` (Phase 2, §7.8). `GET /internal/v1/sales/{saleId}/stats` for the dashboard.
 
-**Admission loop.** A scheduler ticks every 100 ms. Only one replica runs it at a time, guarded by a Redis lock (`SET fs:wr:{saleId}:leader <instanceId> NX PX 1000`, renewed each tick). Each tick:
+**Admission loop.** Runs every 100 ms for every sale in `fs:wr:sales`, where opening puts it. Per sale, one replica at a time holds a lease (`lease.lua` on `fs:wr:{saleId}:leader`, 1 s, renewed each round). The lease only saves double work: `admit.lua` checks every limit itself, so two loops at once are still correct. Each round:
 
-1. Reads the target admission rate `R` (config, default 150/s) and the latest stock remaining (from `inventory.events.v1` `StockLevelChanged` in Phase 2, or `GET /api/v1/sales/{saleId}/stock` in Phase 1).
-2. Computes `k = min(R / 10, remainingStock × admissionFactor − admittedButUnused)`, where `admissionFactor` (default 1.5) lets a few more buyers in than there are units, because some admitted buyers never reserve.
-3. Runs the `admit.lua` script, which pops `k` buyers with `ZPOPMIN`, writes an admission record for each with a 60 s expiry and returns them.
-4. Signs a token for each buyer and pushes an `admitted` event to their SSE stream if they have one open.
+1. Reads the buyers with an unused admission and sends them to inventory (`POST /internal/v1/sales/{saleId}/stock-check`, §6.3). The answer has the free units and which of these buyers have a unit by now, both from the same moment. In Phase 2, `StockLevelChanged` can replace the first part.
+2. Computes `places = ⌈remaining × admissionFactor⌉`, the number of buyers who may have an unused admission at the same time. `admissionFactor` (default 1.5) lets in a few more buyers than there are units, because some never reserve. Rounding up gives the last unit two buyers, so one silent buyer cannot block it for a minute.
+3. Runs `admit.lua`, one atomic step. It removes buyers who have reserved and expired admissions from the unused ones. It then lets in `min(pace, places − unused)` buyers with `ZPOPMIN`, and writes an admission record for each, valid for 60 s.
 
-When no unit is free, `k` is 0: admission pauses and the loop broadcasts `all-held`. Buyers keep their place and new buyers may still join. When a unit returns (payment failed, hold expired), it goes to an already admitted buyer who retries, or the loop admits the next in line. Only when `committed = total` does the loop stop for good and broadcast `sold-out` (ADR-015).
+**Pace.** The target is `R` buyers per second (config, default 150). Every millisecond earns `R` credits and one buyer costs 1,000, so the pace is exact even when rounds come late. At most two rounds' worth can be saved up, so a pause never ends in a rush.
+
+**No answer from inventory** (timeout 200 ms): nobody is let in this round, and everyone keeps their place. There is no retry, because the next round comes 100 ms later anyway.
+
+**Delivery.** The token is not stored. Each poll signs it again from the admission record, which always gives the same token. If the service crashes right after a round, the buyer still gets it.
+
+When no unit is free, admission pauses and waiting buyers see `allUnitsHeld`. They keep their place and new buyers may still join. When a unit returns (payment failed, hold expired), it goes to an already admitted buyer who retries, or the loop admits the next in line. Only when `committed = total` does the loop stop for good: it sets the state to `SOLD_OUT` and takes the sale off its list (ADR-015).
+
+| Script | What it does atomically |
+|---|---|
+| `join.lua` | Checks the sale, then returns a valid admission, the existing place, or a new place at the back. |
+| `status.lua` | Reads everything `GET …/queue/me` needs. |
+| `leave.lua` | Removes the place in line and the admission. The token cannot be recalled, but it is still good for only one hold. |
+| `lease.lua` | Takes a free lease or renews the caller's own. |
+| `admit.lua` | One round of the admission loop, see above. |
 
 **Poll pace.** Clients that poll wait `pollAfterSeconds` before asking again, so the server controls the load. The first 50 in line get 1 s. Everyone else gets `queueLength / 150`, kept between 2 and 15 s. A full queue of 3,000 therefore polls about 250 times a second instead of about 2,000.
 
@@ -324,7 +337,7 @@ The purpose in front of the payload is part of the signature, so a signed buyer 
 
 Inventory verifies the signature with the shared secret in Java, but does not reject an expired token there: a retry may arrive after the expiry and must still get its first answer. `reserve.lua` therefore looks for that answer first, then checks expiry and burns the `jti` (`fs:inv:{saleId}:jti:{jti}`, `EX 120`) in the same atomic step that creates the hold, so a token yields at most one hold. A token is not burned when no unit is free, so the buyer can try again while it is valid.
 
-**Estimated wait.** `position / max(observedAdmissionRate, 1)` seconds, using a 5 s moving average of admissions.
+**Estimated wait.** `position / max(measuredRate, 1)` seconds. The measured rate is the average of the last five full seconds, never above `R`. It counts how many buyers could have been let in, so a short line does not look like a slow one. Until a full second has been measured, `R` is used. While all units are held there is no estimate, because nobody knows when one comes back.
 
 ### 6.3 inventory
 
@@ -349,6 +362,7 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 | `POST /internal/v1/sales/{saleId}/reservations/{reservationId}/commit` | Phase 1 only, called by orders. Runs `commit.lua`. Answers `204`, also when repeated, or `404 RESERVATION_NOT_FOUND`. Replaced by `OrderConfirmed` in Phase 2. |
 | `DELETE /internal/v1/sales/{saleId}` | Phase 1 only, called by sale-control. Clears the sale's keys. Replaced by `SaleReset` in Phase 2. |
 | `GET /internal/v1/sales/{saleId}/readiness` | Phase 2. Whether the sale is armed here (§7.8). |
+| `POST /internal/v1/sales/{saleId}/stock-check` | Called by the admission loop. Body `{buyerIds}`. Answers `200 {remaining, soldOut, holders}`, where `holders` are those of the given buyers who have a held or sold unit, or `404 SALE_NOT_FOUND`. |
 | `GET /internal/v1/sales/{saleId}/stats` | Counters for the dashboard. |
 
 **Lua scripts.**
@@ -360,6 +374,7 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 | `checkout.lua` | hold hash, expiry zset | If the hold is `HELD`, belongs to the buyer and has not expired: set `CHECKING_OUT`, set the new `expiresAt`, update the zset score. If it is already `CHECKING_OUT` for the same buyer and has not expired: return success with the existing `expiresAt`, without extending it, so a retry after a timeout works but cannot hold a unit forever. |
 | `commit.lua` | hold hash, expiry zset, committed counter, stock, drift, buyer-hold index | If the hold is `HELD` or `CHECKING_OUT`: set `COMMITTED`, remove from zset, `INCR committed`. If it was already `RELEASED` (late confirmation): set `COMMITTED`, `INCR committed`, take the unit back with `DECR stock` if `stock > 0`, else `INCR drift`, and put the hold back into the buyer index unless the buyer has a newer hold. If it is already `COMMITTED`: do nothing. |
 | `release.lua` | hold hash, expiry zset, stock, buyer-hold index, drift | If the hold is `HELD` or `CHECKING_OUT`: set `RELEASED`, remove from zset and buyer index, then `DECR drift` if `drift > 0` (this unit was already sold to a late confirmation), else `INCR stock`. Any other state: do nothing. When the buyer asks for it, only a `HELD` unit of their own is released: during a payment it could otherwise be sold to someone else. Returns what happened. |
+| `stock.lua` | total, stock, committed, expiry zset, buyer-hold index of the buyers in question | Reads all counters and which of these buyers have a unit. |
 | `lease.lua` | sweeper lease | Takes a free lease or renews the caller's own. |
 | `sweep.lua` | expiry zset, stock, holds, drift, buyer-hold index | Takes up to 200 members with score ≤ now, runs the release logic on each, returns the released ids. |
 
@@ -612,8 +627,8 @@ sequenceDiagram
 2. `join.lua` checks that the sale is open (`fs:wr:{saleId}:state`) and not sold out. The check is in the script, so nobody can join after the sale has closed.
 3. In the same step: if the buyer is already in line, return their place. If they have an admission that is still valid, return that. Otherwise `INCR fs:wr:{saleId}:seq` for a sequence number and `ZADD fs:wr:{saleId}:queue <seq> <buyerId>`. Return `ZRANK` as the position.
 4. Response `202 {status, position, estimatedWaitSeconds, pollAfterSeconds}`. A real visitor opens the SSE stream; simulated buyers poll.
-5. The admission loop (§6.2) pops buyers from the front. For each, `admit.lua` takes them out of the line and writes `fs:wr:{saleId}:admitted:{buyerId}` with `jti` and `expiresAt` (60 s from now), and the service signs the token.
-6. The buyer gets the token by SSE or by the next poll. If they do not use it within 60 s, it expires and their status becomes `ADMISSION_EXPIRED`. Because they are no longer in line, joining again gives them a new place at the back of the line.
+5. The admission loop (§6.2) pops buyers from the front. For each, `admit.lua` takes them out of the line and writes `fs:wr:{saleId}:admitted:{buyerId}` with `jti` and `expiresAt` (60 s from now).
+6. The buyer gets the token by SSE or by the next poll, which signs it from that record. If they do not use it within 60 s, it expires and their status becomes `ADMISSION_EXPIRED`. Because they are no longer in line, joining again gives them a new place at the back of the line.
 
 **Why a sorted set with a sequence number and not the clock?** Two joins in the same millisecond would tie on a timestamp. `INCR` gives a strict total order, and the sequence number never repeats inside a sale.
 
@@ -962,11 +977,15 @@ All keys start with `fs:<owner>:` and contain the sale id in braces `{saleId}` (
 
 | Key | Type | Owner | Content | Expiry |
 |---|---|---|---|---|
-| `fs:wr:{saleId}:state` | string | waiting-room | `OPEN` or `CLOSED`; missing means the sale is unknown | Cleared on reset |
+| `fs:wr:{saleId}:state` | string | waiting-room | `OPEN`, `SOLD_OUT` or `CLOSED`; missing means the sale is unknown | Cleared on reset |
 | `fs:wr:{saleId}:seq` | string | waiting-room | Join sequence counter | Cleared on reset |
 | `fs:wr:{saleId}:queue` | zset | waiting-room | member `buyerId`, score `seq`. Being a member is the ticket, so joining twice is harmless | Cleared on reset |
 | `fs:wr:{saleId}:admitted:{buyerId}` | hash | waiting-room | `jti`, `expiresAt`. Valid until `expiresAt`; kept longer so status can say `ADMISSION_EXPIRED` | 10 min |
 | `fs:wr:{saleId}:leader` | string | waiting-room | Instance id holding the admission loop | 1 s, renewed |
+| `fs:wr:{saleId}:unused` | zset | waiting-room | Buyers with an admission who have not reserved yet: member `buyerId`, score `expiresAtMs` | Cleared on reset |
+| `fs:wr:{saleId}:loop` | hash | waiting-room | What the admission loop remembers: `credit`, `creditAt`, `allUnitsHeld`, `buyersPerSecond` | Cleared on reset |
+| `fs:wr:{saleId}:recent:{second}` | string | waiting-room | Buyers who could have been let in during that second | 10 s |
+| `fs:wr:sales` | set | waiting-room | Every open sale, for the admission loop. The only waiting-room key without `{saleId}` | Sale removed once it has ended |
 | `fs:wr:{saleId}:stats` | hash | waiting-room | joined, admitted, left | Cleared on reset |
 | `fs:inv:{saleId}:stock` | string (int) | inventory | Units available right now | Cleared on reset |
 | `fs:inv:{saleId}:total` | string (int) | inventory | Total units | Cleared on reset |
@@ -1124,7 +1143,7 @@ Redis can disagree with Postgres in three known ways. None can cause oversell, b
 | orders → inventory checkout | 300 ms | none (client retries with same key) | 50% over 50 calls, open 5 s | 100 |
 | any service → Redis | 200 ms (Lettuce command timeout); commands are rejected, not queued, while disconnected | none in request path | 50% over 100 calls, open 3 s | — |
 | payment → fake-psp | 2 s | 3 attempts, 200 → 800 ms with jitter | 50% over 20 calls, open 10 s | 50 |
-| waiting-room → inventory stock (Phase 1) | 200 ms | 1 retry | 50% over 20 calls | — |
+| waiting-room → inventory stock (Phase 1) | 200 ms | None; the next round asks again after 100 ms | 50% over 20 calls | — |
 
 ---
 
@@ -1529,7 +1548,7 @@ Goal: a buyer can queue, reserve and buy, and 2,000 concurrent buyers never over
 | P1-4 | inventory: `checkout.lua`, `release.lua`, `commit.lua`, `sweep.lua`, sweeper with leader lock; `GET …/stock`; concurrency test 5 |
 | P1-5 | orders: Flyway schema, `sale_capacity` backstop, checkout with idempotency, synchronous commit to inventory; concurrency test 4 |
 | P1-6 | waiting-room: join, position, leave (`join.lua`) |
-| P1-7 | waiting-room: admission loop with leader lock, token issuing, SSE stream |
+| P1-7 | waiting-room, in two PRs: (a) admission loop with leader lock, token issuing, stock check in inventory; (b) SSE stream |
 | P1-8 | gateway: routes, buyer cookie, stripping of internal headers |
 | P1-9 | gateway: Bucket4j rate limits backed by Redis |
 | P1-10 | sale-control: sales table, start, end and reset through synchronous calls (including the reset endpoints of inventory and orders, and `GET …/stats` of orders); global run lock and cooldown |
@@ -1734,7 +1753,7 @@ Full ADRs live in `docs/adr/NNNN-title.md` using this template: **Status, Contex
 | Q7 | Add proof-of-work on queue join (§11.3)? | Stretch goal after Phase 6 |
 | Q8 | Two replicas of inventory and waiting-room on the VM to demonstrate leader election? | Try in Phase 5 if memory headroom stays above 3 GB |
 | Q9 | GraalVM native images to cut memory? | No; startup is not the bottleneck and native builds complicate CI |
-| Q10 | How does waiting-room count `admittedButUnused` (§6.2)? It knows whom it admitted, but not who has already reserved. Counting every valid admission would admit too few. | Decide in P1-7, before building the admission loop |
+| Q10 | How does waiting-room count `admittedButUnused` (§6.2)? | Decided in P1-7: it asks inventory which of the buyers it let in have a unit (§6.2) |
 
 ---
 

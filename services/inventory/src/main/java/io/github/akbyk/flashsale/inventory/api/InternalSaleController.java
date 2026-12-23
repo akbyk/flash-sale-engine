@@ -1,9 +1,14 @@
 package io.github.akbyk.flashsale.inventory.api;
 
 import io.github.akbyk.flashsale.inventory.api.dto.ArmRequest;
+import io.github.akbyk.flashsale.inventory.api.dto.StockCheckRequest;
+import io.github.akbyk.flashsale.inventory.api.dto.StockCheckResponse;
 import io.github.akbyk.flashsale.inventory.application.ArmSaleService;
+import io.github.akbyk.flashsale.inventory.application.ReadStockService;
+import io.github.akbyk.flashsale.inventory.domain.StockCheck;
 import io.github.akbyk.flashsale.platform.web.error.Problems;
 import jakarta.validation.Valid;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,9 +23,11 @@ import org.springframework.web.bind.annotation.RestController;
 class InternalSaleController {
 
     private final ArmSaleService armSale;
+    private final ReadStockService readStock;
 
-    InternalSaleController(ArmSaleService armSale) {
+    InternalSaleController(ArmSaleService armSale, ReadStockService readStock) {
         this.armSale = armSale;
+        this.readStock = readStock;
     }
 
     @PostMapping("/arm")
@@ -33,5 +40,16 @@ class InternalSaleController {
                                 "This sale is already loaded with a different total."))
                         .build();
         };
+    }
+
+    /** Asked by waiting-room before it lets in more buyers. A POST, because the list can be too long for a URL. */
+    @PostMapping("/stock-check")
+    ResponseEntity<?> checkStock(@PathVariable UUID saleId, @Valid @RequestBody StockCheckRequest request) {
+        Optional<StockCheck> check = readStock.check(saleId, request.buyerIds());
+        if (check.isEmpty()) {
+            return ResponseEntity.of(Problems.of(InventoryErrorCode.SALE_NOT_FOUND, "There is no such sale."))
+                    .build();
+        }
+        return ResponseEntity.ok(StockCheckResponse.from(check.get()));
     }
 }

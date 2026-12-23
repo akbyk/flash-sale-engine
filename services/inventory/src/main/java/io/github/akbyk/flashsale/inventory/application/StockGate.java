@@ -2,8 +2,10 @@ package io.github.akbyk.flashsale.inventory.application;
 
 import io.github.akbyk.flashsale.inventory.domain.CheckoutResult;
 import io.github.akbyk.flashsale.inventory.domain.ReservationResult;
+import io.github.akbyk.flashsale.inventory.domain.StockCheck;
 import io.github.akbyk.flashsale.inventory.domain.StockLevel;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -24,6 +26,9 @@ public interface StockGate {
 
     /** Empty if the sale was never loaded. */
     Optional<StockLevel> stockLevel(UUID saleId);
+
+    /** The stock level, and which of these buyers have a unit. Empty if the sale was never loaded. */
+    Optional<StockCheck> check(UUID saleId, List<UUID> buyerIds);
 
     Set<UUID> loadedSales();
 

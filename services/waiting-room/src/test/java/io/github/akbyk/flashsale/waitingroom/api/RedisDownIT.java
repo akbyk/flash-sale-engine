@@ -1,7 +1,9 @@
 package io.github.akbyk.flashsale.waitingroom.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 
+import io.github.akbyk.flashsale.waitingroom.application.AdmitBuyersService;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +43,12 @@ class RedisDownIT {
                 .exchange());
         assertUnavailable(
                 mvc.post().uri("/internal/v1/sales/{saleId}/open", saleId).exchange());
+    }
+
+    /** The loop runs again after 100 ms, so an outage must not end it. */
+    @Test
+    void theAdmissionLoopSkipsTheRound(@Autowired AdmitBuyersService admitBuyers) {
+        assertThatNoException().isThrownBy(admitBuyers::admitBuyers);
     }
 
     /** Not ready means no traffic. Still alive means no pointless restart. */

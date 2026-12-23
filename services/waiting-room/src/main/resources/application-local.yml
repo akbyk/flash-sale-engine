@@ -1,0 +1,6 @@
+flashsale:
+  waiting-room:
+    # Fake, and the same as in inventory. Real keys come from the environment
+    # (FLASHSALE_WAITING_ROOM_ADMISSION_TOKEN_KEY).
+    admission-token-key: fake-local-admission-token-key-do-not-use
+    inventory-url: http://localhost:8082
