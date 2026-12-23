@@ -1,0 +1,7 @@
+# Added to the main application.yml in every test.
+flashsale:
+  orders:
+    # Nothing listens there. Tests that need inventory import FakeInventory, which sets its own address.
+    inventory-url: http://localhost:1
+    # Tests check correctness, not speed, and must also pass on a busy machine.
+    inventory-timeout: 10s

@@ -379,8 +379,8 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 
 | Method and path | Purpose | Responses |
 |---|---|---|
-| `POST /api/v1/orders` | Check out. Header `Idempotency-Key`. Body `{saleId, reservationId}`. | `202 {orderId, status: PENDING_PAYMENT}`; `409 HOLD_EXPIRED`; `403 HOLD_NOT_OWNED`; `409 SOLD_OUT` (backstop refused); `409 ALREADY_ORDERED`; `422` validation |
-| `GET /api/v1/orders/{orderId}` | Order status for the buyer who owns it. | `200 {orderId, status, failureReason?}`; `404` |
+| `POST /api/v1/orders` | Check out. Header `Idempotency-Key`. Body `{saleId, reservationId}`. | `202 {orderId, status: PENDING_PAYMENT}`; `409 HOLD_EXPIRED`; `403 HOLD_NOT_OWNED`; `404 RESERVATION_NOT_FOUND`; `404 SALE_NOT_FOUND`; `409 SOLD_OUT` (backstop refused); `409 ALREADY_ORDERED`; `422` validation or `IDEMPOTENCY_KEY_REUSED`; `503 STOCK_UNAVAILABLE` |
+| `GET /api/v1/orders/{orderId}` | Order status for the buyer who owns it. | `200 {orderId, status, failureReason?}`; `404 ORDER_NOT_FOUND`, also for another buyer's order |
 
 **Internal API.**
 
@@ -393,9 +393,9 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 
 **Checkout algorithm** (details in §7.4):
 
-1. Look up the idempotency key for this buyer; if present, return the stored response.
-2. Call inventory `POST /internal/v1/sales/{saleId}/reservations/{id}/checkout` with the verified buyer id (timeout 300 ms, no automatic retry: the buyer can retry with the same key, and inventory gives the same answer).
-3. In **one transaction**: run the capacity update `UPDATE sale_capacity SET committed = committed + 1 WHERE sale_id = ? AND committed < total_stock`; if zero rows changed, roll back and answer `SOLD_OUT`. Insert the order (one active order per `(sale_id, buyer_id)`, unique on `reservation_id`), copying the price from `sale_capacity`; the client never sends a price. Insert an `OrderPlaced` outbox row. Insert the idempotency record. Commit.
+1. Look up the idempotency key for this buyer; if present, return the stored response. Then look for an order with this reservation; if its owner asks, return it. Inventory cannot do this: it answers `HOLD_EXPIRED` for a sold unit.
+2. Call inventory `POST /internal/v1/sales/{saleId}/reservations/{id}/checkout` with the verified buyer id (timeout 300 ms, no automatic retry: the buyer can retry with the same key, and inventory gives the same answer). On `HOLD_EXPIRED`, repeat step 1, because an equal request may have bought the unit in the meantime.
+3. In **one transaction**: insert the idempotency record. Insert the order (one active order per `(sale_id, buyer_id)`, unique on `reservation_id`), copying the price from `sale_capacity`; the client never sends a price. Insert an `OrderPlaced` outbox row (Phase 2). Last, run the capacity update `UPDATE sale_capacity SET committed = committed + 1 WHERE sale_id = ? AND committed < total_stock`; if zero rows changed, roll back everything and answer `SOLD_OUT`. Commit. The update comes last because all checkouts of a sale wait for this row, which stays locked until the commit.
 
 **Consumers.** `PaymentSucceeded` → set `CONFIRMED`, outbox `OrderConfirmed`. `PaymentFailed` → set `CANCELLED`, `committed = committed − 1`, outbox `OrderCancelled`. Both in one transaction with the inbox insert.
 
@@ -513,6 +513,7 @@ General errors come from `platform/web`. Business codes are defined by the servi
 | `ALREADY_RESERVED` | 409 | Buyer already holds a unit in this sale. |
 | `SALE_ALREADY_ARMED` | 409 | Internal: the sale was already set up with a different stock or price. |
 | `ALREADY_ORDERED` | 409 | Buyer already has an order in this sale. |
+| `ORDER_NOT_FOUND` | 404 | The buyer has no such order. |
 | `HOLD_EXPIRED` | 409 | The hold ran out before checkout. |
 | `HOLD_NOT_OWNED` | 403 | The reservation belongs to another buyer. |
 | `CHECKOUT_STARTED` | 409 | The unit is being paid for or sold, so the buyer cannot give it back. |
@@ -521,7 +522,7 @@ General errors come from `platform/web`. Business codes are defined by the servi
 | `RATE_LIMITED` | 429 | Too many requests; `Retry-After` header set. |
 | `RUN_IN_PROGRESS` | 409 | A demo run is already going. |
 | `COOLDOWN` | 429 | Demo resting between runs; `Retry-After` set. |
-| `STOCK_UNAVAILABLE` | 503 | Redis unreachable, too slow or circuit open. Fail closed: the unit may have been reserved, but the buyer is not told so. Repeating the request with the same `Idempotency-Key` gives the real answer. `Retry-After` set. |
+| `STOCK_UNAVAILABLE` | 503 | Redis or inventory unreachable, too slow or circuit open. Fail closed: the unit may have been reserved, but the buyer is not told so. Repeating the request with the same `Idempotency-Key` gives the real answer. `Retry-After` set. |
 
 ### 6.10 Events
 
@@ -717,14 +718,14 @@ sequenceDiagram
         else ok
             I-->>O: 200 CHECKING_OUT, expiresAt +5 min
             O->>DB: BEGIN
+            O->>DB: INSERT idempotency_keys
+            O->>DB: INSERT orders (PENDING_PAYMENT)
+            O->>DB: INSERT outbox (OrderPlaced)
             O->>DB: UPDATE sale_capacity SET committed = committed + 1<br/>WHERE sale_id = ? AND committed < total_stock
             alt 0 rows
                 O->>DB: ROLLBACK
                 O-->>B: 409 SOLD_OUT (backstop)
             else 1 row
-                O->>DB: INSERT orders (PENDING_PAYMENT)
-                O->>DB: INSERT outbox (OrderPlaced)
-                O->>DB: INSERT idempotency_keys
                 O->>DB: COMMIT
                 O-->>B: 202 PENDING_PAYMENT
             end
@@ -896,7 +897,7 @@ create table orders (
     reservation_id  uuid not null,
     status          text not null check (status in ('PENDING_PAYMENT', 'CONFIRMED', 'CANCELLED')),
     amount_minor    bigint not null check (amount_minor >= 0),
-    currency        char(3) not null default 'TRY',
+    currency        char(3) not null,
     failure_reason  text,
     created_at      timestamptz not null default now(),
     updated_at      timestamptz not null default now(),
@@ -915,7 +916,7 @@ create table idempotency_keys (
     buyer_id         uuid not null,
     key              text not null,
     request_hash     text not null,
-    response_status  int  not null,
+    response_status  int not null,
     response_body    jsonb not null,
     created_at       timestamptz not null default now(),
     primary key (buyer_id, key)  -- two buyers may pick the same key

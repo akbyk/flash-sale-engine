@@ -4,3 +4,7 @@ spring:
     url: jdbc:postgresql://localhost:5432/flashsale
     username: orders
     password: local-orders
+
+flashsale:
+  orders:
+    inventory-url: http://localhost:8082
