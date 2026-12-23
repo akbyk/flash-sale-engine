@@ -14,4 +14,12 @@
     <artifactId>platform-security</artifactId>
     <name>Platform :: Security</name>
     <description>HMAC token and cookie signer and verifier</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
 </project>
