@@ -7,3 +7,11 @@ spring:
 
 server:
   port: 8082
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          # Without Redis this service cannot sell, so it should not get requests.
+          include: readinessState,redis

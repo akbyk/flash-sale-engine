@@ -1,5 +1,8 @@
 package io.github.akbyk.flashsale.inventory;
 
+import io.github.akbyk.flashsale.platform.testsupport.RedisTestConfiguration;
 import io.github.akbyk.flashsale.platform.testsupport.ServiceSmokeTest;
+import org.springframework.context.annotation.Import;
 
+@Import(RedisTestConfiguration.class)
 class InventoryApplicationIT extends ServiceSmokeTest {}

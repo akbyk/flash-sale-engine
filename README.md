@@ -4,7 +4,7 @@
 
 Spring Boot microservices for a flash sale: thousands of buyers compete for a few hundred items in the same second, and the design goal is to sell each item exactly once and never oversell.
 
-> **Status: Phase 0 (foundations) is done.** All eight services start and report their health, but they have no features yet.
+> **Status: Phase 1 (the core sale path) is in progress.** All eight services start and report their health. Buyers cannot use anything yet.
 
 ## How it will work
 
@@ -31,7 +31,7 @@ To run Redis, PostgreSQL and Redpanda locally (in Git Bash on Windows):
 ./scripts/dev-down.sh     # stop and delete the local data
 ```
 
-To start one service (JDK 25 must be the `java` on your path):
+To start one service (JDK 25 must be the `java` on your path, and inventory needs the local Redis from above):
 
 ```bash
 ./mvnw -pl services/inventory -am package -DskipTests
