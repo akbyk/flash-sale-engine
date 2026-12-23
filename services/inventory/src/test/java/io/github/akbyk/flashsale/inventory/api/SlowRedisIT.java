@@ -61,6 +61,7 @@ class SlowRedisIT {
         assertThat(retry).bodyJson().extractingPath("$.reservationId").isEqualTo(reservationId);
         assertThat(redis.opsForValue().get(keyPrefix + "stock")).isEqualTo("4");
         redis.delete(redis.keys(keyPrefix + "*"));
+        redis.opsForSet().remove("fs:inv:sales", saleId.toString());
     }
 
     private MvcTestResult reserve(MockMvcTester mvc, String token) {

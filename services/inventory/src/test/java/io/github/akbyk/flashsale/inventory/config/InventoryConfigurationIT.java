@@ -41,7 +41,9 @@ class InventoryConfigurationIT {
 
     @Test
     void doesNotPrintTheKey() {
-        assertThat(new InventoryProperties(GOOD_KEY, Duration.ofSeconds(60), Duration.ofMinutes(5)).toString())
+        assertThat(new InventoryProperties(
+                                GOOD_KEY, Duration.ofSeconds(60), Duration.ofMinutes(5), Duration.ofMillis(500))
+                        .toString())
                 .doesNotContain(GOOD_KEY);
     }
 }

@@ -54,6 +54,7 @@ class InternalReservationIT {
     @AfterEach
     void cleanUp() {
         redis.delete(redis.keys(keyPrefix + "*"));
+        redis.opsForSet().remove("fs:inv:sales", saleId.toString());
     }
 
     @Test

@@ -360,9 +360,10 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 | `checkout.lua` | hold hash, expiry zset | If the hold is `HELD`, belongs to the buyer and has not expired: set `CHECKING_OUT`, set the new `expiresAt`, update the zset score. If it is already `CHECKING_OUT` for the same buyer and has not expired: return success with the existing `expiresAt`, without extending it, so a retry after a timeout works but cannot hold a unit forever. |
 | `commit.lua` | hold hash, expiry zset, committed counter, stock, drift, buyer-hold index | If the hold is `HELD` or `CHECKING_OUT`: set `COMMITTED`, remove from zset, `INCR committed`. If it was already `RELEASED` (late confirmation): set `COMMITTED`, `INCR committed`, take the unit back with `DECR stock` if `stock > 0`, else `INCR drift`, and put the hold back into the buyer index unless the buyer has a newer hold. If it is already `COMMITTED`: do nothing. |
 | `release.lua` | hold hash, expiry zset, stock, buyer-hold index, drift | If the hold is `HELD` or `CHECKING_OUT`: set `RELEASED`, remove from zset and buyer index, then `DECR drift` if `drift > 0` (this unit was already sold to a late confirmation), else `INCR stock`. Any other state: do nothing. When the buyer asks for it, only a `HELD` unit of their own is released: during a payment it could otherwise be sold to someone else. Returns what happened. |
-| `sweep.lua` | expiry zset, stock, holds, drift | Takes up to 200 members with score ≤ now, runs the release logic on each, returns the released ids. |
+| `lease.lua` | sweeper lease | Takes a free lease or renews the caller's own. |
+| `sweep.lua` | expiry zset, stock, holds, drift, buyer-hold index | Takes up to 200 members with score ≤ now, runs the release logic on each, returns the released ids. |
 
-**Expiry sweeper.** Runs every 500 ms under a Redis leader lock. Calls `sweep.lua` until it returns fewer than 200 ids. Publishes `HoldExpired` for each released hold (Phase 2). We do **not** rely on Redis key TTLs or keyspace notifications for expiry, because notifications are fire-and-forget and can be missed (ADR-004).
+**Expiry sweeper.** Runs every 500 ms for every sale in `fs:inv:sales`, where arming puts it. Per sale, one instance at a time holds a lease (`lease.lua`). The lease only saves double work: two sweepers at once are still correct, because each hold can be released only once. Calls `sweep.lua` until it returns fewer than 200 ids. Publishes `HoldExpired` for each released hold (Phase 2). We do **not** rely on Redis key TTLs or keyspace notifications for expiry, because notifications are fire-and-forget and can be missed (ADR-004).
 
 **Events without an outbox (Phase 2, ADR-014).** Inventory has no Postgres, so it cannot write an outbox row together with a Redis change. Instead, the sweeper leader reads the current counters and publishes them as `StockLevelChanged`: on change (at most 10/s) and at least once a second while the sale is live. A lost message is corrected by the next one. Consumers ignore a message older than the last one they applied. `HoldExpired` only feeds the dashboard's event log and is best effort.
 
@@ -974,6 +975,7 @@ All keys start with `fs:<owner>:` and contain the sale id in braces `{saleId}` (
 | `fs:inv:{saleId}:jti:{jti}` | string | inventory | Burned admission token | 120 s |
 | `fs:inv:{saleId}:idem:{buyerId}:{key}` | string | inventory | Stored reservation result: `reservationId`, `expiresAt` | 1 h |
 | `fs:inv:{saleId}:sweeper` | string | inventory | Sweeper leader lock | 1 s, renewed |
+| `fs:inv:sales` | set | inventory | Every loaded sale, for the sweeper. The only inventory key without `{saleId}` | Sale removed on reset |
 | `fs:gw:rl:ip:{ip}` | Bucket4j state | gateway | Per-IP bucket | Managed by Bucket4j |
 | `fs:gw:rl:sim`, `fs:gw:rl:loadtest` | Bucket4j state | gateway | Shared buckets for the simulator and load tests | Managed by Bucket4j |
 | `fs:gw:rl:buyer:{buyerId}` | Bucket4j state | gateway | Per-buyer bucket | Managed by Bucket4j |
