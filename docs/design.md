@@ -386,7 +386,7 @@ Inventory verifies the signature with the shared secret in Java, but does not re
 
 | Method and path | Purpose |
 |---|---|
-| `PUT /internal/v1/sales/{saleId}/capacity` | Phase 1 only, called by sale-control. Creates the `sale_capacity` row from `{totalStock, priceMinor, currency}`. Idempotent. Replaced by `SaleArmed` in Phase 2. |
+| `PUT /internal/v1/sales/{saleId}/capacity` | Phase 1 only, called by sale-control. Creates the `sale_capacity` row from `{totalStock, priceMinor, currency}`. Answers `204`. Idempotent: a repeat changes nothing, and different terms get `409 SALE_ALREADY_ARMED`. Replaced by `SaleArmed` in Phase 2. |
 | `DELETE /internal/v1/sales/{saleId}` | Phase 1 only, called by sale-control. Resets the sale. Replaced by `SaleReset` in Phase 2. |
 | `GET /internal/v1/sales/{saleId}/stats` | Order counts by status, `committed`, `oversold` and `duplicateBuyers`, computed from rows. Used by the reconciler, the dashboard and the Redis stock rebuild. |
 | `GET /internal/v1/sales/{saleId}/readiness` | Phase 2. Whether the capacity row exists (§7.8). |
@@ -511,7 +511,7 @@ General errors come from `platform/web`. Business codes are defined by the servi
 | `SOLD_OUT` | 409 | Every unit is sold (from Redis), or the Postgres backstop refused the order. |
 | `NOT_ADMITTED` | 403 | Missing, invalid, expired or already used admission token. |
 | `ALREADY_RESERVED` | 409 | Buyer already holds a unit in this sale. |
-| `SALE_ALREADY_ARMED` | 409 | Internal: the sale was loaded with a different total. |
+| `SALE_ALREADY_ARMED` | 409 | Internal: the sale was already set up with a different stock or price. |
 | `ALREADY_ORDERED` | 409 | Buyer already has an order in this sale. |
 | `HOLD_EXPIRED` | 409 | The hold ran out before checkout. |
 | `HOLD_NOT_OWNED` | 403 | The reservation belongs to another buyer. |
@@ -884,7 +884,7 @@ create table sale_capacity (
     total_stock  int  not null check (total_stock > 0),
     committed    int  not null default 0,
     price_minor  bigint  not null check (price_minor >= 0),
-    currency     char(3) not null default 'TRY',
+    currency     char(3) not null,
     created_at   timestamptz not null default now(),
     constraint committed_within_stock check (committed between 0 and total_stock)
 );
@@ -1529,7 +1529,7 @@ Goal: a buyer can queue, reserve and buy, and 2,000 concurrent buyers never over
 | P1-7 | waiting-room: admission loop with leader lock, token issuing, SSE stream |
 | P1-8 | gateway: routes, buyer cookie, stripping of internal headers |
 | P1-9 | gateway: Bucket4j rate limits backed by Redis |
-| P1-10 | sale-control: sales table, start, end and reset through synchronous calls; global run lock and cooldown |
+| P1-10 | sale-control: sales table, start, end and reset through synchronous calls (including the reset endpoints of inventory and orders, and `GET …/stats` of orders); global run lock and cooldown |
 | P1-11 | End-to-end test on docker compose: one buyer through the full path, then 500 scripted buyers for 50 units with oversold = 0 |
 | P1-12 | Walking skeleton online: run the compose stack on the Oracle VM by hand (runbook in `docs/runbooks/`), so a live link exists early |
 

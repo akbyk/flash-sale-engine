@@ -4,6 +4,17 @@ spring:
   threads:
     virtual:
       enabled: true
+  datasource:
+    hikari:
+      maximum-pool-size: 20
 
 server:
   port: 8083
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          # Without Postgres this service cannot take orders, so it should not get requests.
+          include: readinessState,db
