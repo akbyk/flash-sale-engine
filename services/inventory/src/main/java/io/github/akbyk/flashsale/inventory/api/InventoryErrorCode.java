@@ -8,7 +8,8 @@ enum InventoryErrorCode implements ErrorCode {
     ALREADY_RESERVED(HttpStatus.CONFLICT, "Already reserved"),
     ALL_UNITS_HELD(HttpStatus.CONFLICT, "All units held"),
     SOLD_OUT(HttpStatus.CONFLICT, "Sold out"),
-    SALE_ALREADY_ARMED(HttpStatus.CONFLICT, "Sale already armed");
+    SALE_ALREADY_ARMED(HttpStatus.CONFLICT, "Sale already armed"),
+    STOCK_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Stock unavailable");
 
     private final HttpStatus status;
     private final String title;

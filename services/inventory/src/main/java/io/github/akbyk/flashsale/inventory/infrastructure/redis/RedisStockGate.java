@@ -3,11 +3,13 @@ package io.github.akbyk.flashsale.inventory.infrastructure.redis;
 import io.github.akbyk.flashsale.inventory.application.ArmResult;
 import io.github.akbyk.flashsale.inventory.application.ReservationAttempt;
 import io.github.akbyk.flashsale.inventory.application.StockGate;
+import io.github.akbyk.flashsale.inventory.application.StockUnavailableException;
 import io.github.akbyk.flashsale.inventory.domain.ReservationResult;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
@@ -29,7 +31,7 @@ class RedisStockGate implements StockGate {
 
     @Override
     public ArmResult arm(UUID saleId, int total) {
-        String result = redis.execute(ARM, List.of(key(saleId, "stock"), key(saleId, "total")), String.valueOf(total));
+        String result = execute(ARM, List.of(key(saleId, "stock"), key(saleId, "total")), String.valueOf(total));
         return ArmResult.valueOf(result);
     }
 
@@ -48,7 +50,7 @@ class RedisStockGate implements StockGate {
                 key(saleId, "jti:" + attempt.token().jti()),
                 key(saleId, "committed"),
                 key(saleId, "total"));
-        List<String> answer = redis.execute(
+        List<String> answer = execute(
                 RESERVE,
                 keys,
                 attempt.reservationId().toString(),
@@ -68,6 +70,15 @@ class RedisStockGate implements StockGate {
             case "SOLD_OUT" -> new ReservationResult.SoldOut();
             default -> throw new IllegalStateException("Unknown answer from reserve.lua: " + answer);
         };
+    }
+
+    /** Fails closed: without a clear answer from Redis, nothing counts as reserved. */
+    private <T> T execute(RedisScript<T> script, List<String> keys, String... args) {
+        try {
+            return redis.execute(script, keys, (Object[]) args);
+        } catch (DataAccessException e) {
+            throw new StockUnavailableException(e);
+        }
     }
 
     private static ReservationResult held(String reservationId, String expiresAtMillis) {

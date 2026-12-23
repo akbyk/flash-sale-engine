@@ -13,7 +13,7 @@ Guidance for Claude Code (and any human contributor) working in this repository.
 - The full design is in **`docs/design.md`**. Decisions and their reasons are in **`docs/adr/`**. Read the relevant sections before changing anything in that area.
 
 **Current phase:** Phase 1 (The core sale path). *Update this line when a phase is completed.*
-**Next PR:** P1-3b, the race tests and Redis failures of P1-3 (see `docs/design.md` §17).
+**Next PR:** P1-4 (see `docs/design.md` §17).
 
 ---
 

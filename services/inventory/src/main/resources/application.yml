@@ -4,6 +4,11 @@ spring:
   threads:
     virtual:
       enabled: true
+  data:
+    redis:
+      # A buyer should get a quick 503 instead of waiting for a slow Redis.
+      connect-timeout: 200ms
+      timeout: 200ms
 
 server:
   port: 8082

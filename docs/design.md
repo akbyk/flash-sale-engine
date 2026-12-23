@@ -518,7 +518,7 @@ General errors come from `platform/web`. Business codes are defined by the servi
 | `RATE_LIMITED` | 429 | Too many requests; `Retry-After` header set. |
 | `RUN_IN_PROGRESS` | 409 | A demo run is already going. |
 | `COOLDOWN` | 429 | Demo resting between runs; `Retry-After` set. |
-| `STOCK_UNAVAILABLE` | 503 | Redis unreachable or circuit open. Fail closed. |
+| `STOCK_UNAVAILABLE` | 503 | Redis unreachable, too slow or circuit open. Fail closed: the unit may have been reserved, but the buyer is not told so. Repeating the request with the same `Idempotency-Key` gives the real answer. `Retry-After` set. |
 
 ### 6.10 Events
 
@@ -1115,7 +1115,7 @@ Redis can disagree with Postgres in three known ways. None can cause oversell, b
 | Client | TimeLimiter | Retry | CircuitBreaker | Bulkhead |
 |---|---|---|---|---|
 | orders → inventory checkout | 300 ms | none (client retries with same key) | 50% over 50 calls, open 5 s | 100 |
-| any service → Redis | 200 ms (Lettuce command timeout) | none in request path | 50% over 100 calls, open 3 s | — |
+| any service → Redis | 200 ms (Lettuce command timeout); commands are rejected, not queued, while disconnected | none in request path | 50% over 100 calls, open 3 s | — |
 | payment → fake-psp | 2 s | 3 attempts, 200 → 800 ms with jitter | 50% over 20 calls, open 10 s | 50 |
 | waiting-room → inventory stock (Phase 1) | 200 ms | 1 retry | 50% over 20 calls | — |
 
