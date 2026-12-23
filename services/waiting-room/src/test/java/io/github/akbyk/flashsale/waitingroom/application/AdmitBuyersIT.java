@@ -72,7 +72,10 @@ class AdmitBuyersIT {
                 Duration.ofMillis(100),
                 Duration.ofSeconds(60),
                 defaults.inventoryUrl(),
-                defaults.inventoryTimeout());
+                defaults.inventoryTimeout(),
+                defaults.streamInterval(),
+                defaults.streamHeartbeat(),
+                defaults.streamDuration());
     }
 
     @BeforeEach
