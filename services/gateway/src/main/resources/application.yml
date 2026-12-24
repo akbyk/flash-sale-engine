@@ -4,6 +4,10 @@ spring:
   threads:
     virtual:
       enabled: true
+  lifecycle:
+    # Long enough for a normal request to finish. After that, a stop also ends the open live streams; browsers then
+    # connect again by themselves.
+    timeout-per-shutdown-phase: 12s
 
 server:
   port: 8080

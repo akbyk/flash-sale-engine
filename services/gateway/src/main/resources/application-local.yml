@@ -1,0 +1,7 @@
+flashsale:
+  gateway:
+    # Fake. The real key comes from the environment (FLASHSALE_GATEWAY_BUYER_COOKIE_KEY).
+    buyer-cookie-key: fake-local-buyer-cookie-key-do-not-use
+    waiting-room-url: http://localhost:8081
+    inventory-url: http://localhost:8082
+    orders-url: http://localhost:8083

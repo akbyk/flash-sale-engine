@@ -273,17 +273,21 @@ Common to all services:
 
 **Key behaviour.**
 
-- **Buyer identity.** If a request has no valid `fs_buyer` cookie, the gateway creates a `buyerId` (UUIDv7), signs it with HMAC-SHA256 and sets it as an `HttpOnly; Secure; SameSite=Lax` cookie with the value `<buyerId>.<signature>`, where the signature is `base64url(hmac("buyer-cookie:" + buyerId))`. It forwards the verified id downstream as `X-Buyer-Id`. Any `X-Buyer-Id` header arriving from outside is removed first.
+- **Buyer identity.** If a request has no valid `fs_buyer` cookie, the gateway creates a `buyerId` (UUIDv7), signs it with HMAC-SHA256 and sets it as an `HttpOnly; Secure; SameSite=Lax` cookie with the value `<buyerId>.<signature>`, where the signature is `base64url(hmac("buyer-cookie:" + buyerId))`. The cookie lives for 30 days, so a buyer who closes the browser keeps their place and their orders. It forwards the verified id downstream as `X-Buyer-Id`. The cookie itself is not forwarded. A page that sends two requests at the same moment before it has a cookie would get two buyers, so the page itself must come through the gateway and set the cookie first (P3-4).
+- **Internal headers.** `X-Buyer-Id`, `X-Sim-*`, `X-Load-Test-Key`, `X-Forwarded-*` and `Forwarded` from outside are removed before a request is forwarded.
+- **Request id.** Service and client get the same `X-Request-Id` (§6.9).
+- **Time limits.** 2 s to connect (in a sudden crowd, a connection attempt can get lost, and Linux repeats it only after 1 s) and 10 s for an answer, which is longer than the services' own limits, so a buyer normally gets the service's more exact error. Live streams get 11 minutes, because the waiting room ends them after 10. The gateway never repeats a request: the first attempt may have worked, and only the client can repeat it safely, with the same `Idempotency-Key`.
+- **Shutdown.** Normal requests may finish. Open streams are cut after 12 s, and browsers connect again by themselves.
 - **Simulated buyers.** The load simulator sends `X-Sim-Buyer: <buyerId>` and `X-Sim-Key: <secret>`. Only requests from inside the cluster with the right key may use this; the gateway then forwards the simulated id as `X-Buyer-Id` and applies the simulator's own bucket (§11).
 - **Load-test access.** k6 runs from one address, so the per-IP limit would block it. When `flashsale.gateway.load-test.enabled` is true (default **false**), a request with a valid `X-Load-Test-Key` uses a separate load-test bucket instead of the per-IP bucket. Nothing else changes: the buyer cookie, per-buyer limit, queue, token and stock checks all still apply. It is switched on by configuration for a test window and off again afterwards.
-- **Routing table.**
+- **Routing table.** The paths are listed one by one with their method, and ids must look like UUIDs. A pattern such as `/queue/**` would also match `/queue/../../internal`, and the gateway would forward that unchanged. Everything else gets `404`, also a known path with another method.
 
-| Path | Target |
+| Method and path | Target |
 |---|---|
-| `/api/v1/sales/{saleId}/queue/**` | waiting-room |
-| `/api/v1/sales/{saleId}/reservations/**`, `/api/v1/sales/{saleId}/stock` | inventory |
-| `/api/v1/orders/**` | orders |
-| `/api/v1/demo/**`, `/` and static UI | sale-control |
+| `POST /api/v1/sales/{saleId}/queue`; `GET`, `DELETE …/queue/me`; `GET …/queue/me/stream` | waiting-room |
+| `POST /api/v1/sales/{saleId}/reservations`; `DELETE …/reservations/{reservationId}`; `GET …/stock` | inventory |
+| `POST /api/v1/orders`; `GET /api/v1/orders/{orderId}` | orders |
+| `/api/v1/demo/…` (from P1-10), the web pages (from P3-4) | sale-control |
 
 ### 6.2 waiting-room
 
@@ -553,6 +557,8 @@ General errors come from `platform/web`. Business codes are defined by the servi
 | `COOLDOWN` | 429 | Demo resting between runs; `Retry-After` set. |
 | `STOCK_UNAVAILABLE` | 503 | Redis or inventory unreachable, too slow or circuit open. Fail closed: the unit may have been reserved, but the buyer is not told so. Repeating the request with the same `Idempotency-Key` gives the real answer. `Retry-After` set. |
 | `QUEUE_UNAVAILABLE` | 503 | Redis unreachable or too slow for the waiting room. Joining again is safe. `Retry-After` set. |
+| `SERVICE_UNAVAILABLE` | 503 | Gateway: a service is not reachable or hung up. `Retry-After` set. |
+| `GATEWAY_TIMEOUT` | 504 | Gateway: a service took too long. The request may still have worked, so repeat it with the same `Idempotency-Key`. `Retry-After` set. |
 | `ORDERS_UNAVAILABLE` | 503 | Postgres unreachable, too slow or overloaded. The order may exist. Repeating the request with the same `Idempotency-Key` gives the real answer. `Retry-After` set. |
 
 ### 6.10 Events
@@ -1155,6 +1161,7 @@ Redis can disagree with Postgres in three known ways. None can cause oversell, b
 
 | Client | TimeLimiter | Retry | CircuitBreaker | Bulkhead |
 |---|---|---|---|---|
+| gateway → any service | 2 s to connect, 10 s for the answer, 11 min for live streams | none | P4-5 | P4-5 |
 | orders → inventory checkout | 300 ms | none (client retries with same key) | 50% over 50 calls, open 5 s | 100 |
 | any service → Redis | 200 ms (Lettuce command timeout); commands are rejected, not queued, while disconnected | none in request path | 50% over 100 calls, open 3 s | 32 per service instance, waiting up to 1 s for a turn |
 | payment → fake-psp | 2 s | 3 attempts, 200 → 800 ms with jitter | 50% over 20 calls, open 10 s | 50 |
@@ -1178,7 +1185,7 @@ A flash sale attracts scripts. We cannot stop a determined attacker on a free se
 | Demo runs | sale-control | Max 5 runs per IP hash per 10 min; one run at a time; 30 s cooldown |
 | Load test | gateway | Off by default. With the load-test key: a bucket of 1,500 req/s replaces the per-IP limit; all other checks stay |
 | Simulator | gateway + simulator | Internal-only key; own bucket of 400 req/s total; max 3,000 buyers |
-| Payload size | gateway | Bodies over 4 KB rejected |
+| Payload size | gateway (P1-9) | Bodies over 4 KB rejected |
 
 Buckets are stored in Redis through Bucket4j's Redis integration (Lettuce based proxy manager), so limits hold across gateway replicas. Rejected requests get `429 RATE_LIMITED` with `Retry-After` and are counted in `flashsale_rate_limited_total{route,reason}`.
 
@@ -1526,8 +1533,8 @@ The demo has no real money or personal data, but it is a public endpoint and an 
 - **Admin.** Admin endpoints (`/admin/v1/**`) are protected by Spring Security with one admin user whose bcrypt hash comes from a secret; HTTP Basic over TLS only.
 - **Internal endpoints.** `/internal/v1/**` routes are not in the gateway's routing table, and Kubernetes NetworkPolicies allow only the expected callers (for example, only orders may call inventory's checkout endpoint).
 - **Least privilege in Postgres.** One user per service with rights on its own schema only. No superuser in application config.
-- **Input validation.** Bean Validation on every request DTO; body size limit at the gateway; UUIDs parsed strictly.
-- **CSRF.** The UI is same-origin; state-changing calls are `POST` via HTMX with a custom header, and the gateway rejects cross-site `POST`s without it.
+- **Input validation.** Bean Validation on every request DTO; body size limit at the gateway (P1-9); UUIDs parsed strictly.
+- **CSRF.** The UI is same-origin; state-changing calls are `POST` via HTMX with a custom header, and the gateway rejects cross-site `POST`s without it (P3-4, together with the page that sends the header). Until then, `SameSite=Lax` keeps the buyer cookie out of cross-site `POST`s.
 - **Containers.** Non-root, read-only root filesystem, no privilege escalation, minimal JRE base image.
 - **Supply chain.** Dependabot for Maven, Docker and Actions; the Maven Enforcer plugin bans duplicate and snapshot dependencies; images scanned with Trivy in `images.yml` (report only at first).
 - **Network.** Only 80 and 443 open publicly; SSH restricted to one IP, keys only.
@@ -1566,10 +1573,10 @@ Goal: a buyer can queue, reserve and buy, and 2,000 concurrent buyers never over
 | P1-6 | waiting-room: join, position, leave (`join.lua`) |
 | P1-7 | waiting-room, in two PRs: (a) admission loop with leader lock, token issuing, stock check in inventory; (b) SSE stream |
 | P1-8 | gateway: routes, buyer cookie, stripping of internal headers |
-| P1-9 | gateway: Bucket4j rate limits backed by Redis |
+| P1-9 | gateway: Bucket4j rate limits backed by Redis; limit on the body size |
 | P1-10 | sale-control: sales table, start, end and reset through synchronous calls (including the reset endpoints of inventory and orders, and `GET …/stats` of orders); global run lock and cooldown |
 | P1-11 | End-to-end test on docker compose: one buyer through the full path, then 500 scripted buyers for 50 units with oversold = 0 |
-| P1-12 | Walking skeleton online: run the compose stack on the Oracle VM by hand (runbook in `docs/runbooks/`), so a live link exists early |
+| P1-12 | Walking skeleton online: run the compose stack on the Oracle VM by hand (runbook in `docs/runbooks/`), so a live link exists early. Needs basic HTTPS, because browsers do not keep the `Secure` buyer cookie over plain HTTP |
 
 ### Phase 2: Events and the saga
 
@@ -1597,7 +1604,7 @@ Goal: a stranger can open the page, start a sale, join it, and break it on purpo
 | P3-1 | load-simulator: buyer script on virtual threads, caps, internal API |
 | P3-2 | gateway: simulator identity path with the internal key and its own bucket; load-test key, off by default |
 | P3-3 | sale-control: runs, stats aggregation, SSE stats stream, reconciler |
-| P3-4 | Web UI: landing page, control panel, live dashboard (HTMX, SSE, chart) |
+| P3-4 | Web UI: landing page, control panel, live dashboard (HTMX, SSE, chart); gateway: routes to the pages, and rejection of cross-site `POST`s |
 | P3-5 | Join the crowd: queue stream, buy button, countdown, order status |
 | P3-6 | Unprotected run: `naive` package, `sandbox` schema, ArchUnit isolation rule, side-by-side report |
 | P3-7 | Auto reset, cooldown, per-IP run limit, last-run report card |

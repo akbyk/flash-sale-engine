@@ -1,0 +1,10 @@
+# Added to the main application.yml in every test.
+flashsale:
+  gateway:
+    buyer-cookie-key: fake-test-buyer-cookie-key-do-not-use
+    # Nothing listens there. Tests that need a service use their own stand-in.
+    waiting-room-url: http://localhost:1
+    inventory-url: http://localhost:1
+    orders-url: http://localhost:1
+    # Tests check correctness, not speed, and must also pass on a busy machine.
+    connect-timeout: 10s
